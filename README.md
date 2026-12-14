@@ -1,31 +1,27 @@
 # TCF — a student tribute (unofficial concept)
 
-> **Unofficial student concept by Rayyan Ahmed — not affiliated with The Citizens Foundation.** Visit the official site at [tcf.org.pk](https://www.tcf.org.pk/).
+> **Unofficial student concept by Rayyan Ahmed — not affiliated with The Citizens Foundation.** Visit the official site at [tcf.org.pk](https://www.tcf.org.pk/). On the page this notice appears in the footer only (Rayyan, 14 Dec).
 
 A one-page concept website about [The Citizens Foundation](https://www.tcf.org.pk/), the Pakistani education non-profit, made by Rayyan Ahmed, a TCF school and TCF College alumnus now studying at FAST-NUCES.
 
 **Live:** https://ceoraynuc.github.io/tcf-web/
 
-## What's on the page
+## What's on the page (round 4, 14 Dec 2026)
 
-Green TCF-style theme. Components remixed from Rayyan's design references (the coffee-shop site, his portfolio redesign and a money-app UI) and adapted for TCF:
+Green theme, very few words. Components follow the coffee-shop reference (`design-reference/LOOP_STYLE.md` in ceoraynuc/portfolio).
 
-- **Intro:** "education" flashes in Urdu, English, Sindhi and Pashto with a glitch-slice transition (tap or any key skips; off with reduced motion).
-- **Hero:** TCF's vision in big type and an interactive WebGL open book. Its ink particles swirl when you move across it, then re-form into "taleem". Has a Reset button.
-- **Marquee → chips:** the 5Cs and ALIPH run in two opposite marquees, then burst into coloured pill chips as you scroll.
-- **Our story:** vision/mission cards and a scroll-filled timeline from 1995 to today.
-- **Circle wipe:** a green circle grows to fill the screen with floating shapes ("Taleem for every child").
-- **More than schools:** a pinned 3D card carousel of TCF's programmes (floating, tilted, blurred neighbours, vertical progress dots, fact chips and source pills).
-- **The 5Cs:** a pinned circular diagram. A dot travels the ring as you scroll, and you can click any step.
-- **Numbers + ALIPH:** odometer-style rolling stats and a bento grid of the five values.
-- **Across Pakistan:** a stylised SVG map with filters (Head office · Regional offices · Colleges · Schools). Picking a place flies the map to it and draws a route from the head office. Each place has a Google Maps "Directions" link and its source.
-- **Stories:** Rayyan's featured journey card, then a carousel of real alumni stories published by TCF.
-- **Get involved:** links to TCF's official volunteer, internship, fundraising and careers pages.
-- **Donate:** a phone-style gift planner with a Give once / Monthly toggle, cause chips, TCF's preset amounts, a keypad for a custom amount and slide-to-review. The review screen opens **TCF's official donate page** in a new tab, with chapter links for donors abroad. **This site never collects payments and shows no bank details.**
-- **Contact:** "Say hello." with TCF's public phone, email and address, copy buttons, and a form that opens your own email app (`mailto:`).
-- **Footer:** giant TCF wordmark, the unofficial notice and the full source list.
-
-Also: optional synthesized UI sounds (off by default), smooth scrolling (Lenis), reduced-motion support, keyboard and screen-reader friendly, mobile-first.
+- **Welcome:** dark green screen, "Taleem" fades in, a thin line fills, the page appears (~1.5 s). Tap or any key skips; off with reduced motion.
+- **Logo:** TCF's leaf logo in the top bar and footer, added at Rayyan's request (`public/tcf-leaf.png`, `public/tcf-logo-light.png`). Public use of TCF's logo normally needs TCF's permission.
+- **Hero:** a real dotted map of Pakistan (district boundaries from geoBoundaries). District dots are green where TCF lists schools (darker = more campuses). Markers show TCF's vocational training districts (orange), clean-water plant districts (blue), offices (dark) and TCF College (yellow). Legend chips turn layers on and off; hovering a district shows its name and counts.
+- **Our story · More than schools · Taleem wipe:** vision/mission, short timeline, programme carousel.
+- **The 5Cs:** a ring with TCF's five names on it, a dot that travels the ring as you scroll, the step number in the centre and one big faded word per step. Names exactly as on tcf.org.pk/education-programme.
+- **Numbers + ALIPH:** rolling stats, then five big letter cards (Ardour, Leadership, Integrity, Perseverance, Humility). The short line shows on hover/focus. Labelled as Rayyan's memory as an alumnus.
+- **Live across Karachi:** a real street map (Leaflet + OpenStreetMap tiles, tinted green) with all 198 Karachi campuses listed on tcf.org.pk at the coordinates from each campus page, plus the head office and TCF College. Numbered list with search, Directions (Google Maps) and Source links; filters Head office · Offices · College · Campuses. Picking a place flies the map to it, shows a "Now showing" card with its coordinates and draws a curved route from the head office.
+- **Stories:** dark reel strip with tilted, fanned 3D cards that move with scroll and can be dragged. Rayyan's featured card, three official TCF YouTube videos (click-to-load youtube-nocookie embeds) and three TCF alumni articles.
+- **Get involved:** TCF's volunteer, internship, fundraising and careers pages.
+- **Donate:** a light card with a big amount, Once/Monthly toggle, TCF's preset amounts, a custom amount field and the four TCF causes. One button: **Continue on tcf.org.pk** (new tab), plus TCF UK/USA/Canada. **No payments, no bank details.**
+- **Contact:** TCF's public phone/email with copy buttons.
+- **Footer:** near-black, a thin line with a dot and an outlined circle, a huge faded "The Citizens Foundation" wordmark, small links and the unofficial notice.
 
 ## Run it
 
@@ -36,17 +32,19 @@ npm run build      # production build in dist/
 npm run preview    # serve the build
 ```
 
-Stack: Vite + React + TypeScript, GSAP + ScrollTrigger, Lenis, Three.js, d3-geo.
+Stack: Vite + React + TypeScript, GSAP + ScrollTrigger, Lenis, Leaflet. `npm run gen:pakmap` regenerates the Pakistan dot map from `scripts/data/` (geoBoundaries) and `src/data/tcfPakistan.ts`.
 
-`node scripts/shoot.cjs` (screenshots) and `node scripts/record.cjs` (walkthrough video) run against `npm run preview` with Playwright.
+`node scripts/shoot.cjs` (screenshots + interaction checks) and `node scripts/record.cjs` (walkthrough video) run against `npx vite preview --port 4173` with Playwright. Convert the video with `ffmpeg -i media/raw/*.webm -vf "setpts=PTS/1.8,format=yuv420p" -c:v libx264 -crf 26 media/walkthrough.mp4`.
 
 ## Edit the content
 
 | What | File |
 |---|---|
 | **Rayyan's story** (journey, university offers, optional quote) | `src/data/story/rayyan.ts` — there's a `TODO` to add the other universities that made offers |
-| **Map places** (add an office, college or school) | `src/data/locations.ts` — copy an entry, set `type`, approximate `lat`/`lng`, and a `source` URL |
-| Other alumni stories | `src/data/stories.ts` (only real, published stories, with their link) |
+| **Karachi map places** | `src/data/locations.ts` (head office, college) and `src/data/karachiCampuses.ts` (campuses from tcf.org.pk) |
+| **Pakistan map** (districts with schools, training, water plants, offices) | `src/data/tcfPakistan.ts`, then `npm run gen:pakmap` |
+| **Videos** in the stories strip | `src/data/videos.ts` (official TCF videos only) |
+| Alumni articles | `src/data/stories.ts` (only real, published stories, with their link) |
 | Numbers, 5Cs, ALIPH, programmes, timeline, donate options, contact details | `src/data/site.ts` |
 | **Logo** | `src/components/Brand.tsx` — the site uses an original wordmark. To use TCF's official logo (with TCF's permission), put it at `public/tcf-logo.svg` and set `LOGO_SRC` |
 | Colours | `:root` variables at the top of `src/styles.css` |
@@ -64,3 +62,10 @@ When you change a fact, update `SOURCES.md` too.
 ## Sources
 
 See [SOURCES.md](SOURCES.md) — every number on the page is listed there with its source.
+
+## To do for Rayyan
+
+- Add the other universities that offered you a place in `src/data/story/rayyan.ts` (and an optional quote).
+- Ask TCF for permission to use its logo before sharing the site widely.
+- TCF College is pinned at OpenStreetMap's "TCF School & college - Qayyumabad" (TCF School Road). Correct it if needed.
+- No @tcfpak Instagram reel URL could be confirmed. To add reels, put the reel links in `src/data/videos.ts` and use Instagram's official embed.

@@ -22,14 +22,14 @@ export const VISION = 'To remove barriers of class and privilege to make the cit
 export const MISSION = 'Through the power of quality education, enabling moral, spiritual and intellectual enlightenment.';
 
 export const STATS: { value: number; suffix?: string; label: string; src: SourceKey }[] = [
-  { value: 2342, label: 'school units across Pakistan', src: 'tcfHome' },
-  { value: 343000, label: 'students enrolled', src: 'tcfHome' },
-  { value: 17500, label: 'teachers — an all-female faculty', src: 'tcfUsa' },
-  { value: 30, label: 'years since 1995', src: 'tcfHome' },
+  { value: 2342, label: 'school units', src: 'tcfHome' },
+  { value: 343000, label: 'students', src: 'tcfHome' },
+  { value: 17500, label: 'female teachers', src: 'tcfUsa' },
+  { value: 30, label: 'years', src: 'tcfHome' },
 ];
 
 export const FIVE_CS: { name: string; word: string; note: string }[] = [
-  { name: 'Creative & Critical Thinking', word: 'Think', note: 'Asking why, and finding more than one way to an answer.' },
+  { name: 'Creative and Critical Thinking', word: 'Think', note: 'Asking why, and finding more than one way to an answer.' },
   { name: 'Conceptual Knowledge', word: 'Know', note: 'Understanding ideas, not just memorising them.' },
   { name: 'Confidence', word: 'Believe', note: 'Standing up, speaking up, and trying again.' },
   { name: 'Core Values', word: 'Live', note: 'Character that carries beyond the classroom.' },
@@ -52,37 +52,37 @@ export const ALIPH: { letter: string; name: string; note: string; icon: string }
 export const PROGRAMS: { name: string; kicker: string; text: string; fact: string; src: SourceKey; url: string }[] = [
   {
     name: 'TCF Schools', kicker: 'Primary & secondary',
-    text: 'Purpose-built schools in urban slums and rural communities, with a 50/50 balance of girls and boys.',
+    text: 'Purpose-built schools for the poorest communities.',
     fact: 'Sindh 1,128 · Punjab 998 · KP 102 · Balochistan 97 · AJK 17 school units',
     src: 'tcfSchools', url: 'https://www.tcf.org.pk/our-schools/',
   },
   {
     name: 'Aagahi', kicker: 'Adult literacy · since 2004–05',
-    text: 'Literacy classes for out-of-school girls and women, run twice a year in TCF schools after hours.',
+    text: 'Literacy classes for girls and women.',
     fact: '336,720 learners taught · 4,801 centres · UNESCO Confucius Prize for Literacy 2017',
     src: 'tcfCommunity', url: 'https://www.tcf.org.pk/community-programmes/',
   },
   {
     name: 'Aab-e-Rehmat', kicker: 'Clean drinking water',
-    text: 'Water filtration plants at TCF schools that serve the whole neighbourhood, not just students.',
+    text: 'Clean water for whole neighbourhoods.',
     fact: '86 filtration plants · 123,940 beneficiaries per day',
     src: 'tcfCommunity', url: 'https://www.tcf.org.pk/community-programmes/',
   },
   {
     name: 'TCF College', kicker: 'Intermediate · since 2016',
-    text: 'A Karachi college that bridges TCF school graduates to university, with most students on scholarships.',
+    text: 'A bridge from TCF schools to university.',
     fact: 'Pilot launched May 2016 · over 90% of students on scholarships (2018)',
     src: 'dawnCollege', url: 'https://dawn.com/news/1386507/programme-to-prepare-students-for-tertiary-education-jobs-launched',
   },
   {
     name: 'Government Schools Program', kicker: 'Adoption · since 2016',
-    text: 'TCF took over operations of government schools to raise their quality, mostly in Punjab.',
+    text: 'Running adopted government schools.',
     fact: '274 adopted government schools, 256 of them in Punjab',
     src: 'wiki', url: 'https://en.wikipedia.org/wiki/The_Citizens_Foundation',
   },
   {
     name: 'Vocational Training', kicker: 'Since 2015',
-    text: 'A four-month fashion design course covering tailoring, embroidery and entrepreneurship for women.',
+    text: 'Skills courses for women.',
     fact: 'Over 5,270 women trained across 28 centres in 11 districts',
     src: 'tcfCommunity', url: 'https://www.tcf.org.pk/community-programmes/',
   },
@@ -124,19 +124,19 @@ export const DONATE = {
 };
 
 export const INVOLVED: { name: string; text: string; url: string }[] = [
-  { name: 'TCF Rahbar', text: 'Youth mentorship: volunteers (23+) mentor grade 8–9 TCF students over six Saturdays.', url: 'https://www.tcf.org.pk/volunteer-programmes/' },
-  { name: 'Baghbaan Ambassadors', text: 'Raise awareness about out-of-school children and fundraise for TCF.', url: 'https://www.tcf.org.pk/volunteer-programmes/baghbaan-ambassador-programme/' },
-  { name: 'Summer Internship (BSIP)', text: 'A 6–8 week awareness and fundraising internship for students aged 15–25.', url: 'https://www.tcf.org.pk/baghbaan-summer-internship-programme-bsip/' },
-  { name: 'Fundraise for TCF', text: 'Start your own fundraising page on TCF’s official platform.', url: 'https://fundraise.tcfglobal.org/' },
-  { name: 'Careers at TCF', text: 'Teaching and office roles across Pakistan.', url: 'https://careers.tcf.org.pk/' },
+  { name: 'TCF Rahbar', text: 'Mentor TCF students.', url: 'https://www.tcf.org.pk/volunteer-programmes/' },
+  { name: 'Baghbaan Ambassadors', text: 'Raise awareness and funds.', url: 'https://www.tcf.org.pk/volunteer-programmes/baghbaan-ambassador-programme/' },
+  { name: 'Summer Internship (BSIP)', text: 'Summer internship, ages 15–25.', url: 'https://www.tcf.org.pk/baghbaan-summer-internship-programme-bsip/' },
+  { name: 'Fundraise for TCF', text: 'Start a fundraising page.', url: 'https://fundraise.tcfglobal.org/' },
+  { name: 'Careers at TCF', text: 'Teach or work at TCF.', url: 'https://careers.tcf.org.pk/' },
 ];
 
 export const TIMELINE: { year: string; title: string; text: string; src: SourceKey }[] = [
-  { year: '1995', title: 'Six citizens, one idea', text: 'Founded in Karachi by Mushtaq Chhapra, Ateed Riaz, Ahsan M. Saleem, Hamid Jafar, Rashid Abdulla and Arshad Abdulla.', src: 'ssir' },
-  { year: '1996', title: 'The first five schools', text: 'Five schools open in Karachi’s katchi abadis, built with the founders’ own money. About 800 children enrol.', src: 'ssir' },
-  { year: '2004–05', title: 'Aagahi begins', text: 'Adult literacy classes for out-of-school girls and women start in TCF schools.', src: 'tcfCommunity' },
-  { year: '2014', title: 'Ramon Magsaysay Award', text: 'TCF is honoured with what is often called Asia’s Nobel Prize.', src: 'rmaward' },
-  { year: '2016', title: 'TCF College & government schools', text: 'A college pilot launches in Karachi, and TCF starts running adopted government schools.', src: 'dawnCollege' },
-  { year: '2017', title: 'UNESCO Confucius Prize', text: 'Aagahi wins the UNESCO Confucius Prize for Literacy.', src: 'tcfCommunity' },
-  { year: 'Today', title: '2,342 school units', text: '343,000 students across Sindh, Punjab, KP, Balochistan and AJK.', src: 'tcfHome' },
+  { year: '1995', title: 'Six citizens, one idea', text: 'Founded in Karachi.', src: 'ssir' },
+  { year: '1996', title: 'The first five schools', text: 'Five schools, about 800 children.', src: 'ssir' },
+  { year: '2004–05', title: 'Aagahi begins', text: 'Adult literacy starts.', src: 'tcfCommunity' },
+  { year: '2014', title: 'Ramon Magsaysay Award', text: 'Asia’s top public-service award.', src: 'rmaward' },
+  { year: '2016', title: 'TCF College & government schools', text: 'College pilot and adopted schools.', src: 'dawnCollege' },
+  { year: '2017', title: 'UNESCO Confucius Prize', text: 'For the Aagahi literacy programme.', src: 'tcfCommunity' },
+  { year: 'Today', title: '2,342 school units', text: '343,000 students in five regions.', src: 'tcfHome' },
 ];

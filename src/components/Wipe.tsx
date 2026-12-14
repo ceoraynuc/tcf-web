@@ -36,7 +36,7 @@ export default function Wipe() {
         ))}
         <div className="wipe__text">
           <h2 id="wipe-title" className="h2">Taleem for <em className="serif">every child.</em></h2>
-          <p>Since 1995, TCF has built schools where children from the poorest neighbourhoods learn side by side, girls and boys alike.</p>
+          <p>Since 1995. Girls and boys, side by side.</p>
         </div>
       </div>
     </section>

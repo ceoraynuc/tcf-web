@@ -6,7 +6,7 @@ export const NAV = [
   { id: 'about', label: 'About' },
   { id: 'five-cs', label: '5Cs' },
   { id: 'aliph', label: 'ALIPH' },
-  { id: 'campuses', label: 'Campuses' },
+  { id: 'campuses', label: 'Karachi' },
   { id: 'stories', label: 'Stories' },
   { id: 'donate', label: 'Donate' },
 ];
@@ -84,7 +84,6 @@ export default function TopBar() {
         </nav>
         <div className="mobile-menu__foot">
           <SoundPill />
-          <p className="tiny dim">Unofficial student concept — not affiliated with TCF.</p>
         </div>
       </div>
     </header>
