@@ -69,3 +69,6 @@ See [SOURCES.md](SOURCES.md) — every number on the page is listed there with i
 - Ask TCF for permission to use its logo before sharing the site widely.
 - TCF College is pinned at OpenStreetMap's "TCF School & college - Qayyumabad" (TCF School Road). Correct it if needed.
 - No @tcfpak Instagram reel URL could be confirmed. To add reels, put the reel links in `src/data/videos.ts` and use Instagram's official embed.
+
+## Hosting
+One-click git import on Vercel, Netlify, Railway, Wasmer or Render: see [HOSTING.md](HOSTING.md).
