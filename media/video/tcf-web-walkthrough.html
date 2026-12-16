@@ -1,0 +1,687 @@
+<meta charset="utf-8">
+<title>TCF web · Round 5 walkthrough</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=Anton&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;600;700;800&display=block">
+<style>
+/* Layout: an editing-suite player. One dark look by choice: the stage, then the transport bar under it. */
+:root {
+  color-scheme: dark;
+  --bg: #0b0b0d;
+  --panel: #141417;
+  --ink: #f2f0ea;
+  --dim: #8d8c93;
+  --line: #26262c;
+  --accent: #ffd60a;
+  --display: "Anton", "Bebas Neue", Impact, "Arial Narrow", sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+}
+html, body { height: 100%; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 28px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 14px; }
+.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 18px; }
+.name { font-family: var(--display); font-weight: 400; font-size: clamp(26px, 4vw, 40px); letter-spacing: 0.02em; text-transform: uppercase; margin: 0; line-height: 1; }
+.name em { font-family: var(--serif); font-style: italic; text-transform: none; color: var(--accent); letter-spacing: 0; font-size: 1.12em; }
+.meta { color: var(--dim); font-size: 14px; margin: 0; }
+.stage { position: relative; width: 100%; max-width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.bar button, .bar label.btn {
+  font: 600 14px var(--body); color: var(--ink); background: transparent; border: 1px solid var(--line);
+  border-radius: 7px; padding: 8px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+}
+.bar button:hover, .bar label.btn:hover { border-color: var(--dim); }
+.bar button:focus-visible, .bar label.btn:focus-within, #scrub:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bar button[aria-pressed="true"] { background: var(--accent); color: #0b0b0d; border-color: var(--accent); }
+#play { min-width: 82px; justify-content: center; background: var(--ink); color: #0b0b0d; border-color: var(--ink); }
+#scrub { flex: 1 1 220px; min-width: 0; accent-color: var(--accent); }
+#time { font: 600 14px var(--body); font-variant-numeric: tabular-nums; color: var(--dim); min-width: 92px; text-align: right; }
+#vofile { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.note { color: var(--dim); font-size: 13px; margin: 0; max-width: 70ch; }
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <h1 class="name">TCF web <em>Round 5</em></h1>
+    <p class="meta">Walkthrough · 30 s · drawn in code from the site's own data, sound synthesized</p>
+  </div>
+  <div class="stage"><canvas id="stage" width="1280" height="720" aria-label="TCF web round 5 walkthrough"></canvas></div>
+  <div class="bar">
+    <button id="play" type="button">Play</button>
+    <input id="scrub" type="range" min="0" max="30" step="0.01" value="0" aria-label="Scrub timeline">
+    <span id="time">0.00 / 30.00</span>
+    <button id="sound" type="button" aria-pressed="true">Sound on</button>
+    <button id="loop" type="button" aria-pressed="true">Loop</button>
+    <label class="btn" for="vofile">Load voiceover<input id="vofile" type="file" accept="audio/*"></label>
+  </div>
+  <p class="note" id="vonote">Load a voiceover to play it in sync. The effects switch to a lighter mix under narration.</p>
+</div>
+
+<script>
+// =====================================================================================================
+// CREATOR MOTION GRAPHICS  ·  core helpers (CM), sound kit (SFX), style, player
+// Every frame is a pure function of t. All randomness is seeded. Times are seconds.
+// =====================================================================================================
+const CM = (() => {
+  const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const span = (t, a, b) => clamp((t - a) / (b - a));
+  const rotl = (x, k) => (x << k) | (x >>> (32 - k));
+  const hash = (s) => { s = String(s); let h = 0x9e3779b1; for (let i = 0; i < s.length; i++) { h = Math.imul(h ^ s.charCodeAt(i), 0x85ebca6b); h ^= h >>> 13; } return h >>> 0; };
+  // xoshiro128** style generator, seeded from a number or string
+  const rng = (seed) => {
+    const s = typeof seed === 'number' ? seed >>> 0 : hash(seed);
+    let a = (s ^ 0xa5a5a5a5) >>> 0, b = (Math.imul(s, 0x27d4eb2d) >>> 0) || 1, c = (0x165667b1 ^ s) >>> 0, d = (rotl(s, 7) >>> 0) || 7;
+    const r = () => { const res = Math.imul(rotl(Math.imul(b, 5), 7), 9) >>> 0; const t = b << 9; c ^= a; d ^= b; b ^= c; a ^= d; c ^= t; d = rotl(d, 11); return res / 4294967296; };
+    for (let i = 0; i < 8; i++) r();
+    r.in = (lo, hi) => lo + r() * (hi - lo);
+    r.pick = (arr) => arr[(r() * arr.length) | 0];
+    return r;
+  };
+  // smooth 1D value noise, roughly -1..1
+  const noise1 = (seed) => { const r = rng(seed), v = Float32Array.from({ length: 256 }, () => r() * 2 - 1); return (x) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return lerp(v[i & 255], v[(i + 1) & 255], u); }; };
+  const ez = {
+    out3: (u) => 1 - Math.pow(1 - u, 3),
+    in3: (u) => u * u * u,
+    inout3: (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2),
+    outExpo: (u) => (u >= 1 ? 1 : 1 - Math.pow(2, -10 * u)),
+    back: (u, s = 1.7) => (u <= 0 ? 0 : u >= 1 ? 1 : 1 + (s + 1) * Math.pow(u - 1, 3) + s * Math.pow(u - 1, 2)),
+    spring: (u) => (u <= 0 ? 0 : u >= 1 ? 1 : 1 - Math.exp(-6 * u) * Math.cos(13 * u)),
+  };
+  const layer = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  return { clamp, lerp, span, hash, rng, noise1, ez, layer };
+})();
+
+// =====================================================================================================
+// SFX: synthesized creator-edit sound kit. Plain Web Audio, no files.
+// voiceover mode keeps the music low under narration and plays sounds marked `soft` at 55%.
+// =====================================================================================================
+const SFX = (() => {
+  const SEMI = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
+  const hz = (n) => { if (typeof n === 'number') return n; const m = /^([A-G])(#|b)?(-?\d)$/.exec(n); return 440 * Math.pow(2, (SEMI[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + (+m[3] - 4) * 12) / 12); };
+
+  function kit(ac, o = {}) {
+    const VO = !!o.voiceover, SR = ac.sampleRate, T0 = o.from || 0, base = ac.currentTime + (o.lead || 0);
+    // snap every start a little past the sample grid (avoids level spikes on some browsers)
+    const at = (t) => (Math.round((base + (t - T0)) * SR) + 0.3) / SR;
+    const skip = (t, dur) => at(t) + dur < ac.currentTime || (t < T0 - 0.005 && dur < 1.2);
+
+    const comp = ac.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.knee.value = 6; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.15;
+    const master = ac.createGain(); master.gain.value = o.master == null ? 0.85 : o.master;
+    comp.connect(master); master.connect(o.dest || ac.destination);
+    const mk = (g) => { const n = ac.createGain(); n.gain.value = g; n.connect(comp); return n; };
+    const bus = { fx: mk(VO ? 0.78 : 0.95), music: mk(VO ? 0.3 : 0.62), amb: mk(0.45) };
+    const duckIn = ac.createGain(); duckIn.connect(bus.music);
+    const DUCKS = [];
+
+    // generated plate-style reverb
+    const verb = ac.createConvolver();
+    { const n = Math.floor(1.5 * SR), ir = ac.createBuffer(2, n, SR);
+      for (let ch = 0; ch < 2; ch++) { const r = CM.rng('plate' + ch), d = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < n; i++) { const u = i / n; lp += (0.7 - 0.5 * u) * ((r() * 2 - 1) - lp); d[i] = lp * Math.pow(1 - u, 2.6) * 0.9; } }
+      verb.buffer = ir; }
+    const verbIn = ac.createGain(); verbIn.gain.value = 0.8; verbIn.connect(verb); verb.connect(comp);
+
+    // seeded noise buffers
+    const NB = {};
+    { const n = Math.floor(2 * SR);
+      for (const kind of ['white', 'pink', 'brown']) {
+        const b = ac.createBuffer(1, n, SR), d = b.getChannelData(0), r = CM.rng('nz' + kind); let b0 = 0, b1 = 0, b2 = 0, br = 0;
+        for (let i = 0; i < n; i++) { const w = r() * 2 - 1;
+          if (kind === 'white') d[i] = w;
+          else if (kind === 'pink') { b0 = 0.99765 * b0 + w * 0.099; b1 = 0.963 * b1 + w * 0.2965; b2 = 0.57 * b2 + w * 1.0527; d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.18; }
+          else { br = (br + 0.02 * w) / 1.02; d[i] = br * 3.4; } }
+        NB[kind] = b; } }
+
+    const ramp = (param, v, t) => { if (!Array.isArray(v)) { param.setValueAtTime(v, t); return; } param.setValueAtTime(v[0][1], t + v[0][0]); for (let i = 1; i < v.length; i++) param.exponentialRampToValueAtTime(Math.max(1e-3, v[i][1]), t + v[i][0]); };
+    const env = (g, t, peak, dur, a = 0.004, hold = 0) => {
+      a = Math.min(a, dur * 0.9); hold = Math.min(hold, dur - a);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a);
+      if (hold > 0) g.gain.setValueAtTime(peak, t + a + hold);
+      g.gain.exponentialRampToValueAtTime(1e-4, t + dur); g.gain.setValueAtTime(0, t + dur + 0.002);
+    };
+    const level = (p, d) => (p.gain == null ? d : p.gain) * (VO && p.soft ? 0.55 : 1);
+    const route = (node, p, t) => {
+      const pan = ac.createStereoPanner();
+      if (Array.isArray(p.pan)) { pan.pan.setValueAtTime(p.pan[0], t); pan.pan.linearRampToValueAtTime(p.pan[1], t + (p.dur || 0.2)); } else pan.pan.value = CM.clamp(p.pan || 0, -1, 1);
+      node.connect(pan); pan.connect(p.bus === 'music' ? duckIn : bus[p.bus || 'fx']);
+      if (p.verb) { const s = ac.createGain(); s.gain.value = p.verb; pan.connect(s); s.connect(verbIn); }
+    };
+    const filt = (p, t) => { if (!p.filter) return null; const f = ac.createBiquadFilter(); f.type = p.filter; f.Q.value = p.q == null ? 0.9 : p.q; ramp(f.frequency, p.ff == null ? 1200 : p.ff, t); return f; };
+
+    // primitive: oscillator voice. f may be a value or [[dt, hz], ...]
+    function voice(time, p) {
+      const dur = p.dur || 0.2; if (skip(time, dur)) return; const t = at(time);
+      const osc = ac.createOscillator(); osc.type = p.type || 'sine';
+      ramp(osc.frequency, Array.isArray(p.f) ? p.f.map(([d, v]) => [d, hz(v)]) : hz(p.f || 440), t);
+      const g = ac.createGain(); env(g, t, level(p, 0.3), dur, p.a, p.hold);
+      const f = filt(p, t); if (f) { osc.connect(f); f.connect(g); } else osc.connect(g);
+      route(g, p, t); osc.start(t); osc.stop(t + dur + 0.03);
+    }
+    // primitive: noise voice
+    function hiss(time, p) {
+      const dur = p.dur || 0.2; if (skip(time, dur)) return; const t = at(time);
+      const src = ac.createBufferSource(); src.buffer = NB[p.color || 'white']; src.loop = true; if (p.rate) src.playbackRate.value = p.rate;
+      const g = ac.createGain(); env(g, t, level(p, 0.3), dur, p.a, p.hold);
+      const f = filt(p, t); if (f) { src.connect(f); f.connect(g); } else src.connect(g);
+      route(g, p, t); src.start(t, CM.rng('off' + time)() * 1.5); src.stop(t + dur + 0.03);
+    }
+    function duck(t, depth = 0.5, hold = 0.25) { DUCKS.push({ t, depth, hold }); }
+
+    // ---------------- named sounds (creator-edit palette) ----------------
+    const S = {
+      // text slam: a tight low thump with a short papery crack
+      slam: (t, o) => { voice(t, { f: [[0, 150], [0.12, 52]], dur: 0.2, gain: 0.42 * o.g, pan: o.pan, soft: o.soft }); hiss(t, { dur: 0.07, filter: 'lowpass', ff: 2600, gain: 0.22 * o.g, pan: o.pan, soft: o.soft }); hiss(t, { dur: 0.012, filter: 'highpass', ff: 5000, gain: 0.12 * o.g, pan: o.pan, soft: o.soft }); },
+      // big drop: sub boom with a dark tail
+      boom: (t, o) => { voice(t, { f: [[0, 90], [0.08, 52], [1.6, 34]], dur: 1.7, gain: 0.7 * o.g, a: 0.006, hold: 0.12 }); hiss(t, { color: 'brown', dur: 0.6, filter: 'lowpass', ff: [[0, 600], [0.5, 90]], gain: 0.35 * o.g, verb: 0.3 }); duck(t, 0.7, 0.35); },
+      pop: (t, o) => { const f = o.f || 760; voice(t, { f: [[0, f * 1.7], [0.05, f]], dur: 0.08, gain: 0.22 * o.g, pan: o.pan, soft: o.soft }); hiss(t, { dur: 0.01, filter: 'highpass', ff: 4500, gain: 0.08 * o.g, pan: o.pan, soft: o.soft }); },
+      tick: (t, o) => hiss(t, { dur: 0.016, filter: 'bandpass', ff: o.f || 3800, q: 3, gain: 0.32 * o.g, pan: o.pan, soft: o.soft }),
+      click: (t, o) => { hiss(t, { dur: 0.012, filter: 'bandpass', ff: 3200, q: 2, gain: 0.35 * o.g, pan: o.pan }); hiss(t + 0.045, { dur: 0.01, filter: 'bandpass', ff: 2400, q: 2, gain: 0.22 * o.g, pan: o.pan }); },
+      whoosh: (t, o) => { const d = o.dur || 0.35, dir = o.dir || 1; hiss(t, { color: 'pink', dur: d, filter: 'bandpass', ff: [[0, 260], [d * 0.55, o.top || 3200], [d, 520]], q: 0.75, gain: 0.5 * o.g, a: d * 0.55, pan: [-0.7 * dir, 0.7 * dir], verb: 0.12, soft: o.soft }); hiss(t + d * 0.2, { dur: d * 0.6, filter: 'highpass', ff: [[0, 3000], [d * 0.6, 7000]], gain: 0.08 * o.g, a: d * 0.3, pan: [-0.4 * dir, 0.5 * dir], soft: o.soft }); },
+      riser: (t, o) => { const d = o.dur || 0.8; hiss(t, { color: 'pink', dur: d, filter: 'bandpass', ff: [[0, 300], [d, 5200]], q: 1.1, gain: 0.32 * o.g, a: d * 0.96, verb: 0.2, soft: o.soft }); voice(t, { type: 'sawtooth', f: [[0, 110], [d, 440]], dur: d, gain: 0.06 * o.g, a: d * 0.95, filter: 'lowpass', ff: [[0, 400], [d, 2400]], soft: o.soft }); },
+      glitch: (t, o) => { const r = CM.rng('gl' + t); for (let i = 0; i < 9; i++) voice(t + i * 0.021, { type: 'square', f: 180 + r() * 2200, dur: 0.018, gain: 0.07 * o.g, a: 0.001, hold: 0.012, pan: r() * 1.4 - 0.7 }); hiss(t, { dur: 0.2, filter: 'bandpass', ff: [[0, 4000], [0.2, 900]], q: 0.7, gain: 0.18 * o.g }); hiss(t + 0.1, { dur: 0.05, color: 'brown', gain: 0.25 * o.g }); },
+      ping: (t, o) => { voice(t, { f: 'E6', dur: 0.5, gain: 0.16 * o.g, a: 0.003, verb: 0.3, pan: o.pan }); voice(t + 0.11, { f: 'B6', dur: 0.7, gain: 0.14 * o.g, a: 0.003, verb: 0.35, pan: o.pan }); },
+      send: (t, o) => { voice(t, { f: [[0, 520], [0.11, 1500]], dur: 0.13, gain: 0.14 * o.g, pan: o.pan }); hiss(t, { dur: 0.1, filter: 'highpass', ff: [[0, 2000], [0.1, 6000]], gain: 0.07 * o.g, pan: o.pan }); },
+      keys: (t, o) => { const r = CM.rng('k' + t), end = t + (o.dur || 0.4); for (let x = t; x < end; x += 0.055 + r() * 0.035) { hiss(x, { dur: 0.014, filter: 'bandpass', ff: 3200 + r() * 900, q: 3, gain: 0.2 * o.g, pan: o.pan, soft: true }); voice(x, { f: 1900 + r() * 300, dur: 0.012, gain: 0.025 * o.g, pan: o.pan, soft: true }); } },
+      // highlighter / marker swipe: grainy felt drag
+      marker: (t, o) => { const d = o.dur || 0.25, r = CM.rng('m' + t); for (let x = 0; x < d; x += 0.022 + r() * 0.012) hiss(t + x, { dur: 0.03, filter: 'bandpass', ff: 1700 + r() * 900, q: 1.4, gain: 0.16 * o.g * (0.6 + r() * 0.5), pan: o.pan, soft: o.soft }); },
+      strike: (t, o) => { hiss(t, { dur: 0.15, filter: 'bandpass', ff: [[0, 1200], [0.15, 3200]], q: 1.2, gain: 0.3 * o.g, a: 0.02, pan: o.pan }); },
+      tapeStop: (t, o) => { voice(t, { type: 'sawtooth', f: [[0, 196], [0.62, 18]], dur: 0.66, gain: 0.22 * o.g, a: 0.004, hold: 0.3, filter: 'lowpass', ff: [[0, 1800], [0.6, 160]] }); voice(t, { f: [[0, 98], [0.62, 12]], dur: 0.66, gain: 0.3 * o.g, a: 0.004, hold: 0.3 }); hiss(t, { color: 'brown', dur: 0.5, filter: 'lowpass', ff: [[0, 900], [0.5, 120]], gain: 0.18 * o.g }); },
+      stamp: (t, o) => { voice(t, { f: [[0, 160], [0.18, 48]], dur: 0.28, gain: 0.6 * o.g }); hiss(t, { dur: 0.06, filter: 'bandpass', ff: 1300, q: 1.1, gain: 0.4 * o.g }); hiss(t + 0.004, { dur: 0.014, filter: 'highpass', ff: 4200, gain: 0.25 * o.g }); },
+      shimmer: (t, o) => { ['C6', 'E6', 'G6', 'B6', 'D7', 'E7'].forEach((n, i) => voice(t + i * 0.035, { f: n, dur: 0.75, gain: 0.045 * o.g, a: 0.003, verb: 0.45, pan: (i % 2 ? 0.35 : -0.35) })); },
+      sparkle: (t, o) => { const r = CM.rng('sp' + t); for (let i = 0; i < 5; i++) voice(t + i * 0.05, { f: 2400 + r() * 2400, dur: 0.25, gain: 0.03 * o.g, a: 0.002, verb: 0.4, pan: r() * 1.2 - 0.6 }); },
+    };
+    function play(name, t, opts = {}) { const fn = S[name]; if (!fn) throw new Error('unknown sound ' + name); fn(t, Object.assign({}, opts, { g: opts.gain == null ? 1 : opts.gain })); }
+
+    // ---------------- music: half-time beat with bass and soft pad ----------------
+    function music(t0, t1, p = {}) {
+      const bpm = p.bpm || 98, step = 60 / bpm / 4, bar = step * 16, g = p.gain == null ? 1 : p.gain;
+      const roots = p.roots || ['A1', 'F1', 'C2', 'G1'];
+      const pads = p.pads || [['A3', 'C4', 'E4'], ['F3', 'A3', 'C4'], ['C4', 'E4', 'G4'], ['G3', 'B3', 'D4']];
+      let bi = 0;
+      for (let tb = t0; tb < t1 - 0.05; tb += bar, bi++) {
+        const root = roots[bi % roots.length], pad = pads[bi % pads.length], blen = Math.min(bar, t1 - tb);
+        pad.forEach((n, k) => voice(tb, { type: 'triangle', f: n, dur: blen + 0.2, gain: 0.03 * g, a: 0.3, hold: blen - 0.5, filter: 'lowpass', ff: 1100, pan: (k - 1) * 0.35, verb: 0.3, bus: 'music' }));
+        for (let s = 0; s < 16; s++) {
+          const ts = tb + s * step; if (ts >= t1 - 0.02) break;
+          if (s === 0 || s === 10) { voice(ts, { f: [[0, 150], [0.09, 46]], dur: 0.32, gain: 0.5 * g, bus: 'music' }); hiss(ts, { dur: 0.012, filter: 'highpass', ff: 3000, gain: 0.05 * g, bus: 'music' }); }
+          if (s === 4 || s === 12) { hiss(ts, { dur: 0.16, filter: 'bandpass', ff: 1700, q: 0.8, gain: 0.26 * g, verb: 0.25, bus: 'music' }); hiss(ts + 0.008, { dur: 0.05, filter: 'highpass', ff: 4500, gain: 0.1 * g, bus: 'music' }); }
+          if (s % 2 === 0) hiss(ts, { dur: s % 4 === 2 ? 0.05 : 0.028, filter: 'highpass', ff: 7500, gain: (s % 4 === 2 ? 0.06 : 0.035) * g, bus: 'music' });
+          if ([0, 3, 6, 10, 14].includes(s)) voice(ts, { type: 'triangle', f: root, dur: step * 2.6, gain: 0.2 * g, a: 0.006, hold: step, filter: 'lowpass', ff: 380, bus: 'music' });
+        }
+      }
+    }
+    function drone(t0, t1, p = {}) { const d = t1 - t0, g = p.gain == null ? 1 : p.gain; voice(t0, { f: p.note || 'A1', dur: d, gain: 0.12 * g, a: d * 0.4, hold: d * 0.4, bus: 'music' }); hiss(t0, { color: 'pink', dur: d, filter: 'bandpass', ff: 900, q: 0.5, gain: 0.03 * g, a: d * 0.5, hold: d * 0.3, bus: 'amb' }); }
+    function finish() {
+      DUCKS.sort((a, b) => a.t - b.t);
+      for (const e of DUCKS) { const s = at(e.t); if (s + e.hold < ac.currentTime) continue; duckIn.gain.setTargetAtTime(1 - e.depth, Math.max(s, ac.currentTime), 0.008); duckIn.gain.setTargetAtTime(1, s + e.hold, 0.14); }
+    }
+    return { play, voice, hiss, music, drone, duck, finish, hz, vo: VO };
+  }
+  function live(score, from, opts = {}) {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const k = kit(ac, Object.assign({}, opts, { from: from || 0, lead: 0.04 })); score(k); k.finish();
+    return () => { try { ac.close(); } catch (e) {} };
+  }
+  async function render(score, dur, sr = 48000, opts = {}) {
+    const len = Math.ceil(dur * sr), ac = new OfflineAudioContext(2, len, sr);
+    const k = kit(ac, Object.assign({}, opts, { from: 0 })); score(k); k.finish();
+    const buf = await ac.startRendering(), L = buf.getChannelData(0), R = buf.getChannelData(1), inter = new Float32Array(len * 2);
+    let peak = 0; for (let i = 0; i < len; i++) { inter[2 * i] = L[i]; inter[2 * i + 1] = R[i]; peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i])); }
+    return { inter, peak, sr, frames: len };
+  }
+  return { kit, live, render, hz };
+})();
+
+// ---------- shared UI-style helpers (Clean Tech, Software Walkthrough, Data Story) ----------
+const W = 1280, HH = 720;
+const { clamp, lerp, span, rng, noise1, ez } = CM;
+const rr = (c, x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
+// keyframe track: K = [[t, v1, v2, ...], ...], eased in-out between keys
+function track(K, t) {
+  if (t <= K[0][0]) return K[0].slice(1);
+  for (let i = 0; i < K.length - 1; i++) { const a = K[i], b = K[i + 1]; if (t <= b[0]) { const e = ez.inout3((t - a[0]) / Math.max(1e-6, b[0] - a[0])); return a.slice(1).map((v, j) => lerp(v, b[j + 1], e)); } }
+  return K[K.length - 1].slice(1);
+}
+const textW = (c, s, font) => { c.save(); c.font = font; const w = c.measureText(s).width; c.restore(); return w; };
+const pxOf = (font) => parseFloat(/(\d+)px/.exec(font)[1]);
+// a word rises from behind a mask line into place; returns its width
+function rise(c, s, x, y, font, color, t0, t, o = {}) {
+  const w = textW(c, s, font); if (t < t0) return w;
+  const px = pxOf(font), X = o.align === 'center' ? x - w / 2 : o.align === 'right' ? x - w : x, e = ez.outExpo(span(t, t0, t0 + (o.dur || 0.5)));
+  c.save(); c.beginPath(); c.rect(X - 12, y - px * 1.0, w + 24, px * 1.32); c.clip();
+  c.globalAlpha *= Math.min(1, e * 1.6) * (o.alpha == null ? 1 : o.alpha); c.font = font; c.fillStyle = color; c.textBaseline = 'alphabetic'; c.textAlign = 'left';
+  c.fillText(s, X, y + (1 - e) * px * 0.9); c.restore(); return w;
+}
+// a line of words, each rising on its own time. words: [[text, t0, color?]]
+function riseLine(c, words, x, y, font, color, t, o = {}) {
+  const sp = textW(c, ' ', font), ws = words.map(([s]) => textW(c, s, font)), tot = ws.reduce((a, b) => a + b, 0) + sp * (words.length - 1);
+  let cx = o.align === 'center' ? x - tot / 2 : x; const boxes = [];
+  words.forEach(([s, t0, col], i) => { boxes.push({ x: cx, w: ws[i], y }); rise(c, s, cx, y, font, col || color, t0, t, { alpha: o.alpha }); cx += ws[i] + sp; });
+  return boxes;
+}
+// pill highlight behind a word box, growing from the left
+function pillBehind(c, box, font, p, color, pad = 16) {
+  if (p <= 0) return; const px = pxOf(font); c.save(); c.fillStyle = color; rr(c, box.x - pad, box.y - px * 0.88, (box.w + pad * 2) * ez.outExpo(p), px * 1.12, px * 0.26); c.fill(); c.restore();
+}
+const typed = (full, t, a, b) => full.slice(0, Math.floor(full.length * span(t, a, b)));
+function softCard(c, x, y, w, h, r, o = {}) {
+  c.save(); c.shadowColor = o.shadow || 'rgba(13,15,40,0.13)'; c.shadowBlur = o.blur == null ? 44 : o.blur; c.shadowOffsetY = o.offY == null ? 16 : o.offY;
+  c.fillStyle = o.fill || '#ffffff'; rr(c, x, y, w, h, r); c.fill(); c.restore();
+  if (o.border !== false) { c.save(); c.strokeStyle = o.border || 'rgba(13,15,20,0.08)'; c.lineWidth = 1.5; rr(c, x, y, w, h, r); c.stroke(); c.restore(); }
+}
+function cursorArrow(c, x, y, s = 1.3) {
+  c.save(); c.translate(x, y); c.scale(s, s); c.shadowColor = 'rgba(0,0,0,0.3)'; c.shadowBlur = 6; c.shadowOffsetY = 2;
+  c.fillStyle = '#111'; c.strokeStyle = '#fff'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(0, 0); c.lineTo(0, 22); c.lineTo(5.5, 17); c.lineTo(9.5, 26); c.lineTo(13, 24.5); c.lineTo(9, 15.5); c.lineTo(16, 15.5); c.closePath(); c.fill(); c.shadowColor = 'transparent'; c.stroke(); c.restore();
+}
+function checkMark(c, x, y, r, p, fill = '#18b46b') {
+  if (p <= 0) return; const s = ez.back(clamp(p), 2.2); c.save(); c.translate(x, y); c.scale(s, s); c.fillStyle = fill; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill();
+  c.strokeStyle = '#fff'; c.lineWidth = r * 0.24; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); c.moveTo(-r * 0.42, 0.02 * r); c.lineTo(-r * 0.1, r * 0.32); c.lineTo(r * 0.45, -r * 0.3); c.stroke(); c.restore();
+}
+// scenes on transparent layers, with cuts between them
+const LA = CM.layer(W, HH), LB = CM.layer(W, HH);
+function sceneLayer(L, draw, t) { const x = L.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.filter = 'none'; x.clearRect(0, 0, W, HH); draw(x, t); return L; }
+function composite(ctx, t, SCENES, CUTS, background) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  background(ctx, t);
+  let idx = 0; for (const c of CUTS) if (t >= c.t) idx++;
+  const cut = CUTS.find((c) => t >= c.t && t < c.t + c.d);
+  if (!cut) { ctx.drawImage(sceneLayer(LA, SCENES[idx], t), 0, 0); return; }
+  const u = (t - cut.t) / cut.d, e = ez.inout3(u), A = sceneLayer(LA, SCENES[idx - 1], t), B = sceneLayer(LB, SCENES[idx], t);
+  if (cut.type === 'push') {
+    const dir = cut.dir || 1, s = 1 - 0.05 * Math.sin(Math.PI * u);
+    for (const [L, off] of [[A, -e * W * dir], [B, (1 - e) * W * dir]]) { ctx.save(); ctx.translate(640 + off, 360); ctx.scale(s, s); ctx.drawImage(L, -640, -360); ctx.restore(); }
+  } else if (cut.type === 'zoom') {
+    const z = lerp(1, 3.2, ez.in3(clamp(u / 0.65))); ctx.save(); ctx.globalAlpha = 1 - span(u, 0.38, 0.65); ctx.translate(cut.x, cut.y); ctx.scale(z, z); ctx.drawImage(A, -cut.x, -cut.y); ctx.restore();
+    const zb = lerp(1.1, 1, ez.out3(span(u, 0.35, 1))); ctx.save(); ctx.globalAlpha = span(u, 0.35, 0.72); ctx.translate(640, 360); ctx.scale(zb, zb); ctx.drawImage(B, -640, -360); ctx.restore();
+  } else if (cut.type === 'up') {
+    ctx.save(); ctx.globalAlpha = 1 - e; ctx.drawImage(A, 0, -60 * e); ctx.restore(); ctx.save(); ctx.globalAlpha = e; ctx.drawImage(B, 0, 70 * (1 - e)); ctx.restore();
+  } else { ctx.save(); ctx.globalAlpha = 1 - e; ctx.drawImage(A, 0, 0); ctx.globalAlpha = e; ctx.drawImage(B, 0, 0); ctx.restore(); }
+}
+// a soft synth pad and light percussion on the music bus (for scores)
+function padBed(k, t0, t1, o = {}) {
+  const bpm = o.bpm || 90, beat = 60 / bpm, bar = beat * 4, chords = o.chords, g = o.gain == null ? 1 : o.gain;
+  let i = 0;
+  for (let tb = t0; tb < t1 - 0.1; tb += bar, i++) {
+    const ch = chords[i % chords.length], len = Math.min(bar, t1 - tb);
+    ch.forEach((n, j) => { k.voice(tb, { type: 'triangle', f: n, dur: len + 0.4, gain: 0.026 * g, a: 0.5, hold: Math.max(0, len - 0.9), filter: 'lowpass', ff: o.cut || 1300, pan: (j - (ch.length - 1) / 2) * 0.3, verb: 0.3, bus: 'music' }); });
+    k.voice(tb, { f: k.hz(ch[0]) / 2, dur: len + 0.2, gain: 0.05 * g, a: 0.3, hold: Math.max(0, len - 0.6), bus: 'music' });
+    for (let b = 0; b < 8; b++) {
+      const ts = tb + b * beat / 2; if (ts >= t1 - 0.05) break;
+      if (o.hats && ts >= o.hats[0] && ts < o.hats[1]) k.hiss(ts, { dur: b % 2 ? 0.03 : 0.045, filter: 'highpass', ff: 8000, gain: (b % 2 ? 0.014 : 0.022) * g, bus: 'music' });
+      if (o.kick && ts >= o.kick[0] && ts < o.kick[1] && (b === 0 || b === 4)) k.voice(ts, { f: [[0, 120], [0.09, 46]], dur: 0.26, gain: 0.16 * g, bus: 'music' });
+    }
+  }
+}
+const PKD=[803,66,116,814,66,116,825,66,116,836,66,116,847,66,116,858,66,116,869,66,116,698.5,77,101,709.5,77,101,720.5,77,101,731.5,77,101,742.5,77,101,753.5,77,101,764.5,77,101,775.5,77,101,786.5,77,115,797.5,77,115,808.5,77,116,819.5,77,116,830.5,77,116,841.5,77,116,852.5,77,116,863.5,77,116,874.5,77,116,682,88,101,693,88,101,704,88,101,715,88,101,726,88,101,737,88,101,748,88,115,759,88,115,770,88,115,781,88,115,792,88,115,803,88,115,814,88,118,825,88,116,836,88,116,847,88,116,858,88,116,869,88,116,880,88,116,891,88,116,654.5,99,101,665.5,99,101,676.5,99,101,687.5,99,101,698.5,99,101,709.5,99,101,720.5,99,101,731.5,99,115,742.5,99,115,753.5,99,115,764.5,99,115,775.5,99,115,786.5,99,115,797.5,99,118,808.5,99,118,819.5,99,116,830.5,99,116,841.5,99,116,852.5,99,116,863.5,99,116,874.5,99,116,885.5,99,116,896.5,99,116,649,110,101,660,110,101,671,110,101,682,110,101,693,110,101,704,110,101,715,110,101,726,110,115,737,110,115,748,110,115,759,110,115,770,110,115,781,110,115,792,110,117,803,110,118,814,110,116,825,110,116,836,110,118,847,110,118,858,110,118,869,110,116,880,110,116,891,110,116,902,110,116,632.5,121,101,643.5,121,101,654.5,121,101,665.5,121,101,676.5,121,101,687.5,121,101,698.5,121,101,709.5,121,115,720.5,121,115,731.5,121,115,742.5,121,115,753.5,121,115,764.5,121,115,775.5,121,115,786.5,121,115,797.5,121,117,808.5,121,117,819.5,121,117,830.5,121,118,841.5,121,118,852.5,121,118,863.5,121,2,874.5,121,2,885.5,121,116,896.5,121,116,638,132,101,649,132,101,660,132,101,671,132,101,682,132,101,693,132,101,704,132,101,715,132,115,726,132,115,737,132,115,748,132,115,759,132,115,770,132,115,781,132,115,792,132,117,803,132,117,814,132,117,825,132,117,836,132,117,847,132,2,858,132,2,869,132,2,880,132,2,891,132,2,902,132,2,913,132,2,643.5,143,101,654.5,143,101,665.5,143,101,676.5,143,101,687.5,143,101,698.5,143,101,709.5,143,115,720.5,143,115,731.5,143,115,742.5,143,114,753.5,143,114,764.5,143,114,775.5,143,114,786.5,143,114,797.5,143,117,808.5,143,117,819.5,143,117,830.5,143,119,841.5,143,121,852.5,143,2,863.5,143,2,874.5,143,2,885.5,143,2,896.5,143,2,907.5,143,2,918.5,143,2,929.5,143,2,940.5,143,2,649,154,101,660,154,101,671,154,101,682,154,101,693,154,105,704,154,105,715,154,105,726,154,106,737,154,106,748,154,114,759,154,114,770,154,114,781,154,114,792,154,114,803,154,117,814,154,117,825,154,117,836,154,119,847,154,121,858,154,121,869,154,2,880,154,2,891,154,2,902,154,2,913,154,2,924,154,2,935,154,122,946,154,2,957,154,2,654.5,165,101,665.5,165,101,676.5,165,102,687.5,165,102,698.5,165,105,709.5,165,105,720.5,165,106,731.5,165,106,742.5,165,106,753.5,165,106,764.5,165,106,775.5,165,114,786.5,165,114,797.5,165,114,808.5,165,114,819.5,165,114,830.5,165,119,841.5,165,119,852.5,165,121,863.5,165,121,874.5,165,2,885.5,165,2,896.5,165,2,907.5,165,2,918.5,165,122,929.5,165,122,940.5,165,122,951.5,165,2,962.5,165,122,973.5,165,122,660,176,101,671,176,102,682,176,102,693,176,102,704,176,105,715,176,105,726,176,106,737,176,106,748,176,106,759,176,106,770,176,106,781,176,114,792,176,114,803,176,114,814,176,114,825,176,114,836,176,119,847,176,119,858,176,121,869,176,121,880,176,121,891,176,2,902,176,2,913,176,122,924,176,122,935,176,122,946,176,122,957,176,122,968,176,122,979,176,122,990,176,122,654.5,187,101,665.5,187,102,676.5,187,102,687.5,187,102,698.5,187,105,709.5,187,105,720.5,187,106,731.5,187,106,742.5,187,106,753.5,187,106,764.5,187,106,775.5,187,114,786.5,187,114,797.5,187,114,808.5,187,114,819.5,187,119,830.5,187,119,841.5,187,119,852.5,187,119,863.5,187,121,874.5,187,121,885.5,187,121,896.5,187,121,907.5,187,122,918.5,187,122,929.5,187,122,940.5,187,122,951.5,187,122,962.5,187,122,973.5,187,122,984.5,187,122,649,198,102,660,198,102,671,198,102,682,198,102,693,198,105,704,198,105,715,198,113,726,198,106,737,198,106,748,198,106,759,198,106,770,198,106,781,198,4,792,198,4,803,198,114,814,198,3,825,198,119,836,198,119,847,198,119,858,198,119,869,198,121,880,198,121,891,198,121,902,198,120,913,198,120,924,198,120,935,198,122,946,198,122,957,198,122,643.5,209,91,654.5,209,103,665.5,209,103,676.5,209,102,687.5,209,105,698.5,209,105,709.5,209,113,720.5,209,113,731.5,209,112,742.5,209,112,753.5,209,112,764.5,209,4,775.5,209,4,786.5,209,4,797.5,209,3,808.5,209,3,819.5,209,3,830.5,209,119,841.5,209,119,852.5,209,119,863.5,209,121,874.5,209,121,885.5,209,121,896.5,209,120,907.5,209,120,918.5,209,120,929.5,209,120,940.5,209,122,627,220,91,638,220,91,649,220,91,660,220,103,671,220,103,682,220,103,693,220,105,704,220,105,715,220,113,726,220,112,737,220,112,748,220,112,759,220,4,770,220,4,781,220,3,792,220,3,803,220,3,825,220,3,836,220,3,847,220,119,858,220,119,869,220,121,880,220,121,891,220,121,902,220,121,913,220,120,924,220,120,621.5,231,85,632.5,231,85,643.5,231,85,654.5,231,91,665.5,231,104,676.5,231,104,687.5,231,105,698.5,231,109,709.5,231,109,720.5,231,4,731.5,231,4,742.5,231,4,753.5,231,4,764.5,231,4,775.5,231,3,896.5,231,121,627,242,85,638,242,85,649,242,85,660,242,104,671,242,104,682,242,107,693,242,109,704,242,109,715,242,4,726,242,4,737,242,4,748,242,4,759,242,3,770,242,3,632.5,253,85,643.5,253,85,654.5,253,99,665.5,253,107,676.5,253,107,687.5,253,107,698.5,253,108,709.5,253,109,720.5,253,110,731.5,253,111,742.5,253,111,753.5,253,111,764.5,253,3,775.5,253,3,786.5,253,3,627,264,90,638,264,85,649,264,99,660,264,99,671,264,107,682,264,107,693,264,108,704,264,108,715,264,110,726,264,110,737,264,111,748,264,111,759,264,111,770,264,3,781,264,3,555.5,275,88,566.5,275,88,577.5,275,88,610.5,275,90,621.5,275,90,632.5,275,90,643.5,275,98,654.5,275,98,665.5,275,100,676.5,275,100,687.5,275,108,698.5,275,68,709.5,275,110,720.5,275,110,731.5,275,110,742.5,275,111,753.5,275,69,764.5,275,3,775.5,275,3,786.5,275,3,797.5,275,3,561,286,88,572,286,88,583,286,88,594,286,90,605,286,90,616,286,90,627,286,90,638,286,90,649,286,98,660,286,100,671,286,100,682,286,100,693,286,68,704,286,68,715,286,68,726,286,110,737,286,6,748,286,69,759,286,69,770,286,3,781,286,3,566.5,297,88,577.5,297,88,588.5,297,88,599.5,297,89,610.5,297,89,621.5,297,89,632.5,297,89,643.5,297,89,654.5,297,89,665.5,297,97,676.5,297,68,687.5,297,68,698.5,297,68,709.5,297,68,720.5,297,6,731.5,297,69,742.5,297,6,753.5,297,69,764.5,297,3,775.5,297,3,786.5,297,3,572,308,88,583,308,88,594,308,88,605,308,95,616,308,89,627,308,95,638,308,97,649,308,97,660,308,97,671,308,68,682,308,68,693,308,68,704,308,68,715,308,68,726,308,69,737,308,69,748,308,69,759,308,69,770,308,3,781,308,3,792,308,3,577.5,319,88,588.5,319,95,599.5,319,95,610.5,319,95,621.5,319,97,632.5,319,97,643.5,319,97,654.5,319,97,665.5,319,68,676.5,319,68,687.5,319,68,698.5,319,68,709.5,319,68,720.5,319,69,731.5,319,69,742.5,319,69,753.5,319,69,764.5,319,3,775.5,319,3,786.5,319,3,572,330,87,583,330,87,594,330,87,605,330,96,616,330,96,627,330,96,638,330,96,649,330,67,660,330,68,671,330,68,682,330,68,693,330,68,704,330,70,715,330,69,726,330,69,737,330,69,748,330,69,759,330,71,770,330,3,781,330,3,533.5,341,87,544.5,341,87,555.5,341,87,566.5,341,87,577.5,341,87,588.5,341,87,599.5,341,87,610.5,341,96,621.5,341,96,632.5,341,96,643.5,341,67,654.5,341,67,665.5,341,70,676.5,341,70,687.5,341,70,698.5,341,70,709.5,341,70,720.5,341,70,731.5,341,70,742.5,341,71,753.5,341,71,764.5,341,71,775.5,341,71,786.5,341,3,797.5,341,3,539,352,87,550,352,87,561,352,87,572,352,87,583,352,87,594,352,93,605,352,93,616,352,96,627,352,67,638,352,67,649,352,67,660,352,67,671,352,70,682,352,70,693,352,70,704,352,70,715,352,70,726,352,70,737,352,70,748,352,71,759,352,71,770,352,76,781,352,76,792,352,76,803,352,3,533.5,363,87,544.5,363,87,555.5,363,87,566.5,363,87,577.5,363,86,588.5,363,94,599.5,363,94,610.5,363,94,621.5,363,94,632.5,363,67,643.5,363,67,654.5,363,67,665.5,363,70,676.5,363,70,687.5,363,70,698.5,363,70,709.5,363,70,720.5,363,70,731.5,363,70,742.5,363,71,753.5,363,71,764.5,363,75,775.5,363,76,786.5,363,76,797.5,363,76,808.5,363,76,819.5,363,77,528,374,86,539,374,86,550,374,86,561,374,86,572,374,86,583,374,86,594,374,94,605,374,94,616,374,94,627,374,94,638,374,67,649,374,67,660,374,67,671,374,72,682,374,72,693,374,72,704,374,72,715,374,71,726,374,71,737,374,74,748,374,75,759,374,75,770,374,75,781,374,76,792,374,76,803,374,77,814,374,77,825,374,77,522.5,385,86,533.5,385,86,544.5,385,86,555.5,385,86,566.5,385,86,577.5,385,86,588.5,385,92,599.5,385,94,610.5,385,94,621.5,385,84,632.5,385,84,643.5,385,67,654.5,385,67,665.5,385,72,676.5,385,72,687.5,385,72,698.5,385,72,709.5,385,74,720.5,385,74,731.5,385,74,742.5,385,75,753.5,385,75,764.5,385,75,775.5,385,75,786.5,385,125,797.5,385,125,808.5,385,77,819.5,385,77,830.5,385,77,841.5,385,124,852.5,385,124,863.5,385,124,517,396,86,528,396,86,539,396,86,550,396,86,561,396,86,572,396,92,583,396,92,594,396,92,605,396,84,616,396,84,627,396,67,638,396,67,649,396,67,660,396,72,671,396,72,682,396,72,693,396,74,704,396,74,715,396,74,726,396,74,737,396,74,748,396,75,759,396,75,770,396,83,781,396,125,792,396,125,803,396,125,814,396,77,825,396,77,836,396,124,847,396,124,858,396,124,522.5,407,86,533.5,407,86,544.5,407,86,555.5,407,86,566.5,407,92,577.5,407,92,588.5,407,92,599.5,407,84,610.5,407,84,621.5,407,66,632.5,407,66,643.5,407,66,654.5,407,66,665.5,407,72,676.5,407,72,687.5,407,72,698.5,407,74,709.5,407,74,720.5,407,74,731.5,407,74,742.5,407,74,753.5,407,83,764.5,407,83,775.5,407,83,786.5,407,125,797.5,407,125,808.5,407,125,819.5,407,125,830.5,407,124,517,418,19,528,418,86,539,418,19,550,418,19,561,418,86,572,418,84,583,418,84,594,418,84,605,418,84,616,418,84,627,418,66,638,418,66,649,418,66,660,418,72,671,418,72,682,418,72,693,418,74,704,418,74,715,418,74,726,418,73,737,418,74,748,418,83,759,418,83,770,418,83,781,418,5,792,418,125,803,418,125,814,418,5,456.5,429,19,467.5,429,19,478.5,429,19,511.5,429,19,522.5,429,19,533.5,429,19,544.5,429,19,555.5,429,86,566.5,429,86,577.5,429,84,588.5,429,84,599.5,429,84,610.5,429,84,621.5,429,66,632.5,429,66,643.5,429,66,654.5,429,72,665.5,429,72,676.5,429,72,687.5,429,73,698.5,429,74,709.5,429,73,720.5,429,73,731.5,429,73,742.5,429,83,753.5,429,5,764.5,429,5,775.5,429,5,786.5,429,5,797.5,429,5,808.5,429,5,440,440,19,451,440,19,462,440,19,473,440,19,484,440,19,495,440,19,506,440,19,517,440,19,528,440,19,539,440,19,550,440,19,561,440,86,572,440,86,583,440,84,594,440,84,605,440,84,616,440,66,627,440,66,638,440,66,649,440,66,660,440,66,671,440,72,682,440,73,693,440,73,704,440,73,715,440,73,726,440,73,737,440,81,748,440,81,759,440,5,770,440,5,781,440,5,792,440,5,803,440,82,814,440,82,434.5,451,15,445.5,451,19,456.5,451,19,467.5,451,19,478.5,451,19,489.5,451,19,500.5,451,19,511.5,451,19,522.5,451,19,533.5,451,19,544.5,451,19,555.5,451,19,566.5,451,86,577.5,451,84,588.5,451,84,599.5,451,84,610.5,451,66,621.5,451,66,632.5,451,66,643.5,451,66,654.5,451,66,665.5,451,66,676.5,451,73,687.5,451,73,698.5,451,73,709.5,451,73,720.5,451,81,731.5,451,81,742.5,451,81,753.5,451,81,764.5,451,81,775.5,451,5,786.5,451,5,797.5,451,82,808.5,451,82,819.5,451,82,374,462,9,385,462,9,396,462,9,418,462,15,429,462,15,440,462,19,451,462,19,462,462,19,473,462,15,484,462,15,495,462,19,506,462,19,517,462,19,528,462,19,539,462,19,550,462,19,561,462,20,572,462,20,583,462,84,594,462,55,605,462,65,616,462,65,627,462,65,638,462,66,649,462,66,660,462,66,671,462,73,682,462,73,693,462,73,704,462,73,715,462,78,726,462,81,737,462,81,748,462,81,759,462,81,770,462,5,781,462,5,792,462,80,803,462,82,814,462,80,368.5,473,9,379.5,473,9,390.5,473,9,401.5,473,9,412.5,473,11,423.5,473,11,434.5,473,11,445.5,473,15,456.5,473,15,467.5,473,15,478.5,473,15,489.5,473,19,500.5,473,19,511.5,473,19,522.5,473,19,533.5,473,19,544.5,473,20,555.5,473,20,566.5,473,20,577.5,473,55,588.5,473,55,599.5,473,55,610.5,473,65,621.5,473,65,632.5,473,65,643.5,473,65,654.5,473,65,665.5,473,73,676.5,473,73,687.5,473,73,698.5,473,78,709.5,473,78,720.5,473,81,731.5,473,81,742.5,473,81,753.5,473,5,764.5,473,123,775.5,473,80,786.5,473,80,797.5,473,80,808.5,473,80,819.5,473,80,352,484,9,363,484,9,374,484,9,385,484,9,396,484,11,407,484,11,418,484,11,429,484,15,440,484,15,451,484,15,462,484,15,473,484,15,484,484,15,495,484,15,506,484,15,517,484,15,528,484,19,539,484,19,550,484,20,561,484,20,572,484,55,583,484,55,594,484,55,605,484,65,616,484,65,627,484,65,638,484,65,649,484,65,660,484,65,671,484,73,682,484,73,693,484,78,704,484,78,715,484,81,726,484,81,737,484,81,748,484,123,759,484,123,770,484,123,781,484,80,792,484,80,803,484,80,814,484,80,357.5,495,9,368.5,495,9,379.5,495,11,390.5,495,11,401.5,495,11,412.5,495,11,423.5,495,15,434.5,495,15,445.5,495,15,456.5,495,15,467.5,495,15,478.5,495,15,489.5,495,15,500.5,495,15,511.5,495,15,522.5,495,19,533.5,495,19,544.5,495,20,555.5,495,20,566.5,495,20,577.5,495,55,588.5,495,55,599.5,495,55,610.5,495,65,621.5,495,65,632.5,495,65,643.5,495,65,654.5,495,73,665.5,495,73,676.5,495,73,687.5,495,73,698.5,495,78,709.5,495,78,720.5,495,81,731.5,495,79,742.5,495,79,753.5,495,123,764.5,495,123,775.5,495,123,786.5,495,123,797.5,495,80,352,506,9,363,506,9,374,506,9,385,506,11,396,506,11,407,506,11,418,506,11,429,506,15,440,506,21,451,506,15,462,506,15,473,506,15,484,506,15,495,506,15,506,506,15,517,506,19,528,506,19,539,506,20,550,506,20,561,506,20,572,506,55,583,506,55,594,506,55,605,506,59,616,506,59,627,506,59,638,506,59,649,506,64,660,506,64,671,506,64,682,506,64,693,506,64,704,506,79,715,506,79,726,506,79,737,506,79,748,506,79,759,506,123,770,506,123,781,506,123,357.5,517,9,368.5,517,9,379.5,517,9,390.5,517,11,401.5,517,11,412.5,517,14,423.5,517,14,434.5,517,21,445.5,517,21,456.5,517,21,467.5,517,21,478.5,517,21,489.5,517,21,500.5,517,21,511.5,517,21,522.5,517,21,533.5,517,19,544.5,517,20,555.5,517,20,566.5,517,55,577.5,517,55,588.5,517,55,599.5,517,55,610.5,517,59,621.5,517,59,632.5,517,59,643.5,517,64,654.5,517,64,665.5,517,64,676.5,517,64,687.5,517,64,698.5,517,64,709.5,517,79,720.5,517,79,731.5,517,79,742.5,517,63,753.5,517,63,764.5,517,63,775.5,517,123,352,528,9,363,528,9,374,528,9,385,528,10,396,528,10,407,528,22,418,528,22,429,528,22,440,528,22,451,528,21,462,528,21,473,528,21,484,528,21,495,528,21,506,528,21,517,528,21,528,528,21,539,528,21,550,528,20,561,528,55,572,528,55,583,528,55,594,528,55,605,528,59,616,528,59,627,528,59,638,528,60,649,528,60,660,528,64,671,528,64,682,528,64,693,528,64,704,528,79,715,528,62,726,528,62,737,528,63,748,528,63,759,528,58,770,528,58,781,528,58,346.5,539,9,357.5,539,10,368.5,539,10,379.5,539,10,390.5,539,10,401.5,539,13,412.5,539,13,423.5,539,22,434.5,539,22,445.5,539,22,456.5,539,22,467.5,539,21,478.5,539,21,489.5,539,21,500.5,539,21,511.5,539,21,522.5,539,21,533.5,539,23,544.5,539,23,555.5,539,23,566.5,539,55,577.5,539,55,588.5,539,55,599.5,539,55,610.5,539,59,621.5,539,59,632.5,539,60,643.5,539,60,654.5,539,60,665.5,539,64,676.5,539,62,687.5,539,62,698.5,539,62,709.5,539,62,720.5,539,62,731.5,539,63,742.5,539,58,753.5,539,58,764.5,539,58,775.5,539,58,352,550,10,363,550,10,374,550,13,385,550,13,396,550,13,407,550,13,418,550,22,429,550,22,440,550,22,451,550,22,462,550,22,473,550,21,484,550,21,495,550,21,506,550,21,517,550,21,528,550,24,539,550,23,550,550,23,561,550,55,572,550,55,583,550,55,594,550,55,605,550,55,616,550,59,627,550,60,638,550,60,649,550,61,660,550,61,671,550,62,682,550,62,693,550,62,704,550,62,715,550,58,726,550,58,737,550,58,748,550,58,38.5,561,7,49.5,561,7,324.5,561,8,335.5,561,8,346.5,561,8,357.5,561,13,368.5,561,13,379.5,561,13,390.5,561,13,401.5,561,30,412.5,561,30,423.5,561,22,434.5,561,22,445.5,561,22,456.5,561,24,467.5,561,24,478.5,561,24,489.5,561,24,500.5,561,24,511.5,561,24,522.5,561,23,533.5,561,23,544.5,561,23,555.5,561,55,566.5,561,54,577.5,561,55,588.5,561,55,599.5,561,55,610.5,561,59,621.5,561,59,632.5,561,60,643.5,561,61,654.5,561,61,665.5,561,61,676.5,561,61,687.5,561,62,698.5,561,57,709.5,561,57,720.5,561,58,731.5,561,58,742.5,561,58,55,572,7,66,572,7,77,572,7,88,572,7,253,572,7,264,572,7,286,572,8,297,572,8,308,572,8,319,572,8,330,572,8,341,572,8,352,572,13,363,572,13,374,572,13,385,572,13,396,572,13,407,572,30,418,572,30,429,572,22,440,572,22,451,572,22,462,572,24,473,572,24,484,572,24,495,572,24,506,572,24,517,572,23,528,572,24,539,572,55,550,572,55,561,572,54,572,572,54,583,572,54,594,572,54,605,572,59,616,572,59,627,572,60,638,572,60,649,572,61,660,572,61,671,572,61,682,572,57,693,572,57,704,572,57,715,572,57,726,572,58,737,572,58,60.5,583,7,71.5,583,7,82.5,583,7,93.5,583,7,104.5,583,7,115.5,583,7,137.5,583,7,148.5,583,7,159.5,583,7,170.5,583,7,181.5,583,7,192.5,583,7,203.5,583,7,214.5,583,7,225.5,583,7,236.5,583,7,247.5,583,7,258.5,583,7,269.5,583,7,280.5,583,7,291.5,583,8,302.5,583,8,313.5,583,8,324.5,583,8,335.5,583,8,346.5,583,13,357.5,583,26,368.5,583,13,379.5,583,26,390.5,583,13,401.5,583,26,412.5,583,30,423.5,583,30,434.5,583,30,445.5,583,22,456.5,583,24,467.5,583,24,478.5,583,24,489.5,583,24,500.5,583,24,511.5,583,24,522.5,583,24,533.5,583,55,544.5,583,55,555.5,583,55,566.5,583,54,577.5,583,54,588.5,583,54,599.5,583,59,610.5,583,59,621.5,583,60,632.5,583,60,643.5,583,61,654.5,583,57,665.5,583,57,676.5,583,57,687.5,583,57,698.5,583,57,709.5,583,57,720.5,583,58,731.5,583,58,66,594,7,77,594,7,88,594,7,99,594,7,110,594,7,121,594,7,132,594,7,143,594,7,154,594,7,165,594,7,176,594,7,187,594,7,198,594,7,209,594,7,220,594,7,231,594,7,242,594,7,253,594,7,264,594,7,275,594,7,286,594,7,297,594,8,308,594,8,319,594,8,330,594,8,341,594,12,352,594,26,363,594,26,374,594,26,385,594,26,396,594,26,407,594,26,418,594,30,429,594,30,440,594,30,451,594,30,462,594,24,473,594,24,484,594,24,495,594,24,506,594,24,517,594,24,528,594,25,539,594,25,550,594,55,561,594,54,572,594,54,583,594,54,594,594,59,605,594,59,616,594,57,627,594,57,638,594,57,649,594,57,660,594,57,671,594,57,682,594,57,693,594,57,704,594,57,715,594,57,726,594,58,71.5,605,7,82.5,605,7,93.5,605,7,104.5,605,7,115.5,605,7,126.5,605,7,137.5,605,7,148.5,605,7,159.5,605,7,170.5,605,7,181.5,605,7,192.5,605,7,203.5,605,7,214.5,605,7,225.5,605,7,236.5,605,7,247.5,605,7,258.5,605,7,269.5,605,7,280.5,605,7,291.5,605,7,302.5,605,8,313.5,605,8,324.5,605,12,335.5,605,12,346.5,605,26,357.5,605,26,368.5,605,26,379.5,605,26,390.5,605,26,401.5,605,26,412.5,605,26,423.5,605,30,434.5,605,30,445.5,605,30,456.5,605,30,467.5,605,25,478.5,605,25,489.5,605,25,500.5,605,25,511.5,605,25,522.5,605,25,533.5,605,25,544.5,605,55,555.5,605,54,566.5,605,54,577.5,605,54,588.5,605,54,599.5,605,59,610.5,605,56,621.5,605,57,632.5,605,57,643.5,605,57,654.5,605,57,665.5,605,57,676.5,605,57,687.5,605,57,698.5,605,58,709.5,605,58,720.5,605,58,77,616,7,88,616,7,99,616,7,110,616,7,121,616,7,132,616,7,143,616,7,154,616,7,165,616,7,176,616,7,187,616,7,198,616,7,209,616,7,220,616,7,231,616,7,242,616,7,253,616,7,264,616,7,275,616,7,286,616,7,297,616,12,308,616,12,319,616,12,330,616,12,341,616,26,352,616,26,363,616,26,374,616,26,385,616,26,396,616,26,407,616,26,418,616,30,429,616,30,440,616,30,451,616,30,462,616,30,473,616,25,484,616,25,495,616,25,506,616,25,517,616,25,528,616,25,539,616,55,550,616,54,561,616,54,572,616,54,583,616,54,594,616,56,605,616,56,616,616,56,627,616,57,638,616,57,649,616,57,660,616,57,671,616,57,682,616,57,693,616,57,704,616,58,82.5,627,7,93.5,627,7,104.5,627,7,115.5,627,7,126.5,627,7,137.5,627,7,148.5,627,7,159.5,627,7,170.5,627,7,181.5,627,7,192.5,627,7,203.5,627,7,214.5,627,7,225.5,627,7,236.5,627,7,247.5,627,7,258.5,627,7,269.5,627,7,280.5,627,12,291.5,627,12,302.5,627,12,313.5,627,12,324.5,627,12,335.5,627,26,346.5,627,26,357.5,627,26,368.5,627,26,379.5,627,0,390.5,627,0,401.5,627,0,412.5,627,30,423.5,627,29,434.5,627,30,445.5,627,30,456.5,627,28,467.5,627,28,478.5,627,25,489.5,627,25,500.5,627,25,511.5,627,25,522.5,627,25,533.5,627,55,544.5,627,54,555.5,627,54,566.5,627,54,577.5,627,56,588.5,627,56,599.5,627,56,610.5,627,56,621.5,627,57,632.5,627,57,643.5,627,57,654.5,627,57,665.5,627,57,676.5,627,57,687.5,627,57,99,638,7,110,638,7,121,638,7,132,638,7,143,638,7,154,638,7,165,638,7,176,638,7,187,638,7,198,638,7,209,638,7,220,638,7,231,638,7,242,638,7,253,638,12,264,638,12,275,638,12,286,638,12,297,638,12,308,638,12,319,638,12,330,638,12,341,638,26,352,638,26,363,638,26,374,638,0,385,638,0,396,638,0,407,638,29,418,638,29,429,638,29,440,638,30,451,638,28,462,638,28,473,638,25,484,638,25,495,638,25,506,638,25,517,638,25,528,638,55,539,638,54,550,638,54,561,638,54,572,638,56,583,638,56,594,638,56,605,638,56,616,638,57,627,638,57,638,638,57,649,638,57,660,638,57,671,638,57,682,638,57,126.5,649,7,137.5,649,7,148.5,649,7,159.5,649,7,170.5,649,7,181.5,649,7,192.5,649,7,203.5,649,7,214.5,649,7,225.5,649,12,236.5,649,12,247.5,649,12,258.5,649,12,269.5,649,12,280.5,649,12,291.5,649,12,302.5,649,12,313.5,649,12,324.5,649,12,335.5,649,26,346.5,649,26,357.5,649,0,368.5,649,0,379.5,649,0,390.5,649,0,401.5,649,29,412.5,649,29,423.5,649,29,434.5,649,28,445.5,649,28,456.5,649,28,467.5,649,28,478.5,649,27,489.5,649,25,500.5,649,25,511.5,649,25,522.5,649,25,533.5,649,53,544.5,649,54,555.5,649,56,566.5,649,56,577.5,649,56,588.5,649,56,599.5,649,56,610.5,649,56,621.5,649,57,632.5,649,57,643.5,649,57,654.5,649,57,665.5,649,57,676.5,649,57,132,660,7,143,660,7,154,660,7,165,660,7,176,660,12,187,660,12,198,660,12,209,660,12,220,660,12,231,660,12,242,660,12,253,660,12,264,660,12,275,660,12,286,660,12,297,660,12,308,660,12,319,660,12,330,660,26,341,660,26,352,660,26,363,660,0,374,660,0,385,660,0,396,660,0,407,660,0,418,660,29,429,660,29,440,660,28,451,660,27,462,660,27,473,660,49,484,660,49,495,660,49,506,660,53,517,660,53,528,660,53,539,660,53,550,660,56,561,660,56,572,660,56,583,660,56,594,660,56,605,660,56,616,660,57,627,660,57,638,660,57,649,660,57,660,660,57,671,660,57,148.5,671,7,159.5,671,12,170.5,671,12,181.5,671,12,192.5,671,12,203.5,671,12,214.5,671,12,225.5,671,12,236.5,671,12,247.5,671,12,258.5,671,12,269.5,671,12,280.5,671,12,291.5,671,12,302.5,671,12,313.5,671,12,324.5,671,26,335.5,671,26,346.5,671,26,357.5,671,0,368.5,671,0,379.5,671,0,390.5,671,0,401.5,671,0,412.5,671,29,423.5,671,29,434.5,671,27,445.5,671,27,456.5,671,49,467.5,671,49,478.5,671,50,489.5,671,49,500.5,671,53,511.5,671,53,522.5,671,53,533.5,671,53,544.5,671,51,555.5,671,56,566.5,671,56,577.5,671,56,588.5,671,56,599.5,671,56,610.5,671,56,621.5,671,57,632.5,671,57,643.5,671,57,654.5,671,57,143,682,7,154,682,12,165,682,12,176,682,12,187,682,12,198,682,12,209,682,12,220,682,12,231,682,12,242,682,12,253,682,12,264,682,12,275,682,12,286,682,12,297,682,12,308,682,12,319,682,12,330,682,26,341,682,0,352,682,0,363,682,0,374,682,0,385,682,0,396,682,0,407,682,0,418,682,29,429,682,27,440,682,49,451,682,49,462,682,49,473,682,50,484,682,50,495,682,50,506,682,52,517,682,51,528,682,51,539,682,51,550,682,51,561,682,56,594,682,56,605,682,56,616,682,56,627,682,57,638,682,57,649,682,57,148.5,693,12,159.5,693,12,170.5,693,12,181.5,693,12,192.5,693,12,203.5,693,12,214.5,693,12,225.5,693,12,236.5,693,12,247.5,693,12,258.5,693,12,269.5,693,12,280.5,693,12,291.5,693,12,302.5,693,12,313.5,693,12,324.5,693,0,335.5,693,0,346.5,693,0,357.5,693,0,368.5,693,0,379.5,693,0,390.5,693,0,401.5,693,0,412.5,693,48,423.5,693,48,434.5,693,48,445.5,693,48,456.5,693,48,467.5,693,50,478.5,693,50,489.5,693,50,500.5,693,52,511.5,693,52,522.5,693,51,533.5,693,51,544.5,693,51,555.5,693,51,599.5,693,56,610.5,693,56,154,704,12,165,704,12,176,704,12,187,704,12,198,704,12,209,704,12,220,704,12,231,704,12,242,704,12,253,704,12,264,704,12,275,704,12,286,704,12,297,704,12,308,704,12,319,704,0,330,704,0,341,704,0,352,704,0,363,704,0,374,704,0,385,704,0,396,704,0,407,704,48,418,704,48,429,704,48,440,704,48,451,704,48,462,704,48,473,704,48,484,704,1,495,704,52,506,704,52,517,704,51,528,704,51,539,704,51,550,704,51,148.5,715,12,159.5,715,12,170.5,715,12,181.5,715,12,192.5,715,12,203.5,715,12,214.5,715,12,225.5,715,12,236.5,715,12,247.5,715,12,258.5,715,12,269.5,715,12,280.5,715,12,291.5,715,12,302.5,715,12,313.5,715,0,324.5,715,0,335.5,715,0,346.5,715,0,357.5,715,0,368.5,715,0,379.5,715,0,390.5,715,32,401.5,715,48,412.5,715,48,423.5,715,48,434.5,715,48,445.5,715,48,456.5,715,48,467.5,715,1,478.5,715,1,489.5,715,1,500.5,715,52,511.5,715,52,522.5,715,52,533.5,715,51,544.5,715,51,154,726,12,176,726,12,187,726,12,198,726,18,209,726,12,220,726,12,231,726,12,242,726,12,253,726,12,264,726,12,275,726,12,286,726,12,297,726,12,308,726,31,319,726,31,330,726,0,341,726,0,352,726,0,363,726,0,374,726,0,385,726,0,396,726,32,407,726,38,418,726,48,429,726,48,440,726,48,451,726,48,462,726,1,473,726,1,484,726,1,495,726,52,506,726,52,517,726,52,528,726,52,170.5,737,18,181.5,737,18,192.5,737,18,203.5,737,18,214.5,737,18,225.5,737,18,236.5,737,18,247.5,737,12,258.5,737,12,269.5,737,18,280.5,737,12,291.5,737,12,302.5,737,31,313.5,737,31,324.5,737,31,335.5,737,0,346.5,737,0,357.5,737,0,368.5,737,0,379.5,737,0,390.5,737,0,401.5,737,38,412.5,737,38,423.5,737,38,434.5,737,38,445.5,737,48,456.5,737,47,467.5,737,1,478.5,737,1,489.5,737,1,500.5,737,1,511.5,737,1,522.5,737,1,176,748,18,187,748,18,198,748,18,209,748,18,220,748,18,231,748,18,242,748,18,253,748,18,264,748,18,275,748,18,286,748,18,297,748,31,308,748,31,319,748,31,330,748,31,341,748,0,352,748,0,363,748,0,374,748,0,385,748,0,396,748,32,407,748,38,418,748,38,429,748,38,440,748,38,451,748,47,462,748,47,473,748,1,484,748,1,495,748,1,506,748,1,517,748,1,170.5,759,18,181.5,759,18,192.5,759,18,203.5,759,18,214.5,759,18,225.5,759,18,236.5,759,18,247.5,759,18,258.5,759,18,269.5,759,18,280.5,759,18,291.5,759,31,302.5,759,31,313.5,759,31,324.5,759,31,335.5,759,0,346.5,759,0,357.5,759,0,368.5,759,0,379.5,759,0,390.5,759,0,401.5,759,38,412.5,759,38,423.5,759,38,434.5,759,47,445.5,759,47,456.5,759,47,467.5,759,1,478.5,759,1,489.5,759,1,500.5,759,1,511.5,759,1,522.5,759,1,121,770,17,132,770,17,143,770,17,154,770,17,165,770,18,176,770,18,187,770,18,198,770,18,209,770,18,220,770,18,231,770,18,242,770,18,253,770,18,264,770,18,275,770,18,286,770,31,297,770,31,308,770,31,319,770,31,330,770,0,341,770,0,352,770,0,363,770,0,374,770,0,385,770,0,396,770,38,407,770,38,418,770,38,429,770,38,440,770,47,451,770,47,462,770,45,473,770,1,484,770,1,495,770,1,506,770,1,517,770,1,528,770,1,539,770,1,550,770,1,561,770,1,115.5,781,17,126.5,781,17,137.5,781,17,148.5,781,17,159.5,781,17,170.5,781,17,181.5,781,17,192.5,781,18,203.5,781,18,214.5,781,18,225.5,781,18,236.5,781,18,247.5,781,18,258.5,781,18,269.5,781,31,280.5,781,31,291.5,781,31,302.5,781,31,313.5,781,31,324.5,781,31,335.5,781,0,346.5,781,32,357.5,781,32,368.5,781,0,379.5,781,0,390.5,781,32,401.5,781,38,412.5,781,38,423.5,781,38,434.5,781,37,445.5,781,45,456.5,781,45,467.5,781,45,478.5,781,45,489.5,781,45,500.5,781,1,511.5,781,1,522.5,781,1,533.5,781,1,544.5,781,1,555.5,781,1,88,792,17,99,792,17,110,792,17,121,792,17,132,792,17,143,792,17,154,792,17,165,792,17,176,792,17,187,792,17,198,792,17,209,792,17,220,792,18,231,792,18,242,792,31,253,792,31,264,792,31,275,792,31,286,792,31,297,792,31,308,792,31,319,792,31,330,792,31,341,792,32,352,792,32,363,792,32,374,792,32,385,792,0,396,792,32,407,792,38,418,792,37,429,792,37,440,792,45,451,792,45,462,792,45,473,792,45,484,792,46,495,792,46,506,792,1,517,792,1,528,792,1,539,792,1,550,792,1,561,792,1,82.5,803,17,93.5,803,17,104.5,803,17,115.5,803,17,126.5,803,17,137.5,803,17,148.5,803,17,159.5,803,17,170.5,803,17,181.5,803,17,192.5,803,17,203.5,803,17,214.5,803,17,225.5,803,17,236.5,803,17,247.5,803,31,258.5,803,31,269.5,803,31,280.5,803,31,291.5,803,31,302.5,803,31,313.5,803,31,324.5,803,31,335.5,803,31,346.5,803,32,357.5,803,32,368.5,803,32,379.5,803,32,390.5,803,0,401.5,803,32,412.5,803,38,423.5,803,37,434.5,803,37,445.5,803,37,456.5,803,45,467.5,803,45,478.5,803,46,489.5,803,46,500.5,803,46,511.5,803,46,522.5,803,46,533.5,803,46,544.5,803,46,555.5,803,46,88,814,17,99,814,17,110,814,17,121,814,17,132,814,17,143,814,17,154,814,17,165,814,17,176,814,17,187,814,17,198,814,17,209,814,17,220,814,17,231,814,17,242,814,31,253,814,31,264,814,31,275,814,31,286,814,31,297,814,31,308,814,31,319,814,31,330,814,31,341,814,31,352,814,32,363,814,32,374,814,32,385,814,0,396,814,32,407,814,32,418,814,37,429,814,37,440,814,37,451,814,37,462,814,44,473,814,46,484,814,46,495,814,46,506,814,46,517,814,46,528,814,46,539,814,46,550,814,46,561,814,46,82.5,825,16,93.5,825,17,104.5,825,17,115.5,825,17,126.5,825,17,137.5,825,17,148.5,825,17,159.5,825,17,170.5,825,17,181.5,825,17,192.5,825,17,203.5,825,17,214.5,825,17,225.5,825,17,236.5,825,31,247.5,825,31,258.5,825,31,269.5,825,31,280.5,825,31,291.5,825,31,302.5,825,31,313.5,825,31,324.5,825,31,335.5,825,31,346.5,825,32,357.5,825,32,368.5,825,32,379.5,825,32,390.5,825,0,401.5,825,32,412.5,825,37,423.5,825,37,434.5,825,37,445.5,825,37,456.5,825,37,467.5,825,44,478.5,825,46,489.5,825,46,500.5,825,46,511.5,825,46,522.5,825,46,533.5,825,46,544.5,825,46,555.5,825,46,566.5,825,36,77,836,16,88,836,16,99,836,16,110,836,16,121,836,16,132,836,16,143,836,16,154,836,16,165,836,17,176,836,17,187,836,17,198,836,17,209,836,16,220,836,16,231,836,31,242,836,31,253,836,31,264,836,16,275,836,16,286,836,32,297,836,32,308,836,31,319,836,31,330,836,31,341,836,32,352,836,32,363,836,32,374,836,32,385,836,32,396,836,32,407,836,33,418,836,37,429,836,37,440,836,37,451,836,37,462,836,37,473,836,40,484,836,41,495,836,41,506,836,43,517,836,46,528,836,46,539,836,46,550,836,36,561,836,36,572,836,35,583,836,35,594,836,35,82.5,847,16,93.5,847,16,104.5,847,16,115.5,847,16,126.5,847,16,137.5,847,16,148.5,847,16,159.5,847,16,170.5,847,16,181.5,847,16,192.5,847,16,203.5,847,16,214.5,847,16,225.5,847,16,236.5,847,16,247.5,847,16,258.5,847,16,269.5,847,16,280.5,847,16,291.5,847,32,302.5,847,32,313.5,847,32,324.5,847,32,368.5,847,32,379.5,847,32,390.5,847,32,401.5,847,33,412.5,847,37,423.5,847,37,434.5,847,37,445.5,847,37,456.5,847,37,467.5,847,40,478.5,847,41,489.5,847,41,500.5,847,43,511.5,847,43,522.5,847,36,533.5,847,36,544.5,847,36,555.5,847,36,566.5,847,36,577.5,847,35,588.5,847,35,88,858,16,110,858,16,154,858,16,374,858,32,385,858,32,396,858,33,407,858,37,418,858,37,429,858,37,440,858,34,451,858,34,462,858,40,473,858,40,484,858,41,495,858,41,506,858,43,517,858,43,528,858,36,539,858,36,550,858,36,561,858,36,572,858,35,583,858,35,594,858,35,368.5,869,32,379.5,869,32,390.5,869,33,401.5,869,33,412.5,869,37,423.5,869,37,434.5,869,34,445.5,869,34,456.5,869,34,467.5,869,39,478.5,869,42,489.5,869,42,500.5,869,42,511.5,869,43,522.5,869,43,533.5,869,36,544.5,869,35,555.5,869,35,566.5,869,35,577.5,869,35,588.5,869,35,599.5,869,35,374,880,33,385,880,33,396,880,33,407,880,33,418,880,34,429,880,34,440,880,34,451,880,34,462,880,39,473,880,39,484,880,39,495,880,42,506,880,42,517,880,42,528,880,43,539,880,35,550,880,35,561,880,35,572,880,35,583,880,35,594,880,35,605,880,35,401.5,891,34,412.5,891,34,423.5,891,34,434.5,891,34,445.5,891,34,456.5,891,34,467.5,891,42,478.5,891,42,489.5,891,42,500.5,891,42,511.5,891,42,522.5,891,35,533.5,891,35,544.5,891,35,555.5,891,35,566.5,891,35,577.5,891,35,588.5,891,35,599.5,891,35,610.5,891,35,396,902,34,407,902,34,418,902,34,429,902,34,440,902,34,451,902,34,462,902,34,473,902,42,484,902,42,495,902,42,506,902,42,517,902,35,528,902,35,539,902,35,550,902,35,561,902,35,572,902,35,583,902,35,594,902,35,605,902,35,401.5,913,34,412.5,913,34,423.5,913,34,434.5,913,34,445.5,913,34,456.5,913,34,467.5,913,34,478.5,913,42,489.5,913,42,500.5,913,42,511.5,913,35,522.5,913,35,533.5,913,35,544.5,913,35,555.5,913,35,566.5,913,35,577.5,913,35,599.5,913,35,610.5,913,35,407,924,34,418,924,34,429,924,34,440,924,34,451,924,34,462,924,34,473,924,34,484,924,34,550,924,35,561,924,35,412.5,935,34,423.5,935,34,434.5,935,34,445.5,935,34,456.5,935,34,467.5,935,34,478.5,935,34,429,946,34,440,946,34];
+const PKN=[["Khuzdar",0,0,0],["Khairpur",17,0,0],["Shigar",0,0,0],["Azad Kashmir",7,0,1],["Mansehra",27,0,0],["Sheikhpura",12,1,0],["Islamabad Capital Territory",5,0,1],["Chagai",0,0,0],["Nushki",0,0,0],["Qilla Abdullah",0,0,0],["Quetta",6,0,0],["Pishin",0,0,0],["Kharan",0,0,0],["Mastung",0,0,0],["Ziarat",0,0,0],["Qilla Saifullah",0,0,0],["Gwadar",8,0,0],["Kech",0,0,0],["Panjgur",0,0,0],["Zhob",0,0,0],["Musakhel",0,0,0],["Loralai",0,0,0],["Sibi",0,0,0],["Barkhan",0,0,0],["Kohlu",0,0,0],["Dera Bugti",0,0,0],["Kalat",0,0,0],["Jafarabad",2,0,0],["Nasirabad",4,0,0],["Jhal Magsi",0,0,0],["Kachhi",0,0,0],["Awaran",0,0,0],["Lasbela",25,1,0],["Karachi",202,1,1],["Thatta",26,0,0],["Tharparkar",12,0,0],["Umerkot",1,0,0],["Jamshoro",8,0,0],["Dadu",10,1,0],["Tando Muhammad Khan",0,0,0],["Hyderabad",11,0,0],["Tando Allahyar",0,0,0],["Badin",9,0,0],["Mirpurkhas",0,0,0],["Matiari",0,0,0],["Nawabshah",0,0,0],["Sanghar",3,0,0],["Naushehro Feroze",0,1,0],["Qambar Shahdadkot",18,0,0],["Jacobabad",9,0,0],["Shikarpur",0,0,0],["Ghotki",4,0,0],["Sukkur",5,0,0],["Kashmore",0,0,0],["Rajanpur",0,0,0],["Dera Ghazi Khan",0,0,0],["Rahim Yar Khan",0,0,0],["Bahawalpur",6,0,0],["Bahawalnagar",0,0,0],["Muzaffargarh",23,1,0],["Multan",0,0,0],["Lodhran",3,0,0],["Vihari",14,0,0],["Pakpattan",0,0,0],["Khanewal",18,0,0],["Layyah",0,0,0],["Bhakkar",0,0,0],["Mianwali",12,1,1],["Attock",31,0,0],["Rawalpindi",40,0,0],["Chakwal",68,0,0],["Jhelum",3,0,0],["Khushab",16,0,1],["Jhang",0,0,1],["Sargodha",0,1,1],["Mandi Bahauddin",0,0,0],["Gujrat",0,0,0],["Sialkot",0,0,0],["Toba Tek Singh",0,0,0],["Sahiwal",0,0,0],["Kasur",53,1,1],["Faisalabad",35,0,1],["Lahore",53,1,1],["Hafizabad",0,0,0],["Dera Ismail Khan",0,0,0],["Mohmand",0,0,0],["South Waziristan",0,0,0],["North Waziristan",0,0,0],["Kurram",0,0,0],["Orakzai",0,0,0],["Khyber",0,0,0],["Bajaur",0,0,0],["Tank",0,0,0],["Bannu",0,0,0],["Lakki Marwat",0,0,0],["Hangu",0,0,0],["Karak",1,0,0],["Kohat",0,0,0],["Peshawar",1,0,0],["Charsadda",0,0,0],["Nowshera",12,0,0],["Chitral",0,0,0],["Upper Dir",0,0,0],["Lower Dir",0,0,0],["Malakand",0,0,0],["Swat",0,0,0],["Kohistan",0,0,0],["Mardan",0,0,0],["Swabi",5,0,0],["Buner",0,0,0],["Haripur",0,0,0],["Abbottabad",0,0,0],["Battagram",3,0,0],["Shangla",0,0,0],["Diamer",0,0,0],["Ghizer",0,0,0],["Hunza",0,0,0],["Gilgit",0,0,0],["Nagar",0,0,0],["Astore",0,0,0],["Kharmang",0,0,0],["Skardu",0,0,0],["Ghanche",0,0,0],["Okara",0,0,0],["Narowal",66,1,0],["Gujranwala",7,0,1]];
+const PLC=[["TCF Head Office","head",24.83453,67.09956,"Plot 20, Sector 14, Korangi Industrial Area"],["TCF College","college",24.83613,67.07832,"Qayyumabad · TCF School Road"],["Saya Foundation Campus","campus",24.99361,66.98646,"South West region · since 2008"],["A. Khaliq Noorani Campus","campus",24.86108,67.26591,"South region · since 2003"],["Abdul Aziz Akbar Campus","campus",24.92519,66.9402,"South West region · since 2004"],["Abdul Razzak Tabba Campus","campus",24.86268,67.23397,"South region · since 2010"],["Abdul Rehman Goth TBD Campus","campus",24.85344,66.82731,"South West region · since 2019"],["Abdullah Rakla Campus","campus",24.86041,66.97727,"South West region · since 2006"],["Abida & Syed Muhammad Jafri Campus","campus",24.90726,67.28962,"South region · since 2008"],["Abu Dhabi Campus-I","campus",24.93533,67.32466,"South region · since 2001"],["Adamjee Foundation Campus","campus",25.03713,67.10485,"South West region · since 2005"],["Ahmad Campus I","campus",24.88159,66.82876,"South West region · since 2008"],["Ahmed and Husain Dadabhoy Campus","campus",25.06731,67.10019,"South West region · since 2009"],["Akberali Campus","campus",24.85389,67.4819,"South region · since 2010"],["AKU Medical College Class of 94 Campus","campus",25.04607,67.01032,"South West region · since 2010"],["Al Haaj Hamid Eid Muhammad Campus","campus",24.92705,66.95882,"South West region · since 2017"],["Al Muhaimin Campus (ext)","campus",25.03713,67.09694,"South West region · since 2013"],["Al Sari Foundation Campus","campus",24.86177,66.97703,"South West region · since 2011"],["Al-Ameen Campus","campus",24.84126,67.26177,"South region · since 2000"],["Al-Karam Campus","campus",24.83717,67.2138,"South region · since 2004"],["Al-Muhaimin Campus","campus",25.03713,67.09694,"South West region · since 2008"],["Al-Muhaimin Campus-I","campus",24.85415,67.20871,"South region · since 2000"],["Al-Muhaimin Campus-II","campus",24.85415,67.20871,"South region · since 2000"],["Al-Shabbir Campus","campus",24.88928,66.90163,"South West region · since 2005"],["Ali, Maria & Tausif Campus","campus",25.06731,67.10019,"South West region · since 2009"],["Altaf Agha Campus – II","campus",24.99322,67.0473,"South West region · since 1996"],["Altaf Agha Campus – III","campus",24.96554,66.9573,"South West region · since 1998"],["Altaf Agha Campus – IV","campus",24.959,66.96076,"South West region · since 1998"],["Altaf Agha Campus-I","campus",24.92327,67.15549,"South region · since 1996"],["Altaf Agha Campus-V","campus",24.91975,67.15546,"South region · since 1998"],["Amena, Hamza and Shabbir Campus","campus",24.94692,67.00593,"South West region · since 2019"],["Amina and Ahmad Adaya Campus","campus",25.00306,67.08511,"South West region · since 1997"],["Amna H. Shah Campus","campus",24.82111,67.11846,"South region · since 2019"],["Amna Zaka Campus","campus",25.04607,67.01032,"South West region · since 2010"],["AR Warakhwala Campus","campus",24.93331,67.32347,"South region · since 2015"],["Arshad & Zareen Campus","campus",24.93331,67.32347,"South region · since 2014"],["Asim Patka (TBD) Campus","campus",24.94692,67.00593,"South West region · since 2019"],["Austin Campus of Knowledge","campus",24.85281,67.42307,"South region · since 2015"],["Azim Sultan Campus","campus",24.96293,66.93013,"South West region · since 2016"],["Aziza Noorani Campus","campus",24.80928,67.1668,"South region · since 2002"],["Aziza Yasmeen Ghori Campus","campus",25.01991,67.39231,"South region · since 2006"],["B.G.P Campus-I","campus",25.03118,67.09716,"South West region · since 2003"],["B.G.P Campus-II","campus",25.03319,67.09191,"South West region · since 2004"],["Begum Muhammad Idrees Campus","campus",24.92418,66.93956,"South West region · since 2000"],["Bhittaiabad Campus","campus",24.91839,67.15539,"South region · since 2003"],["Capt. Karim Campus","campus",24.88802,67.22333,"South region · since 2005"],["Chinoy Campus","campus",24.84078,67.26176,"South region · since 1998"],["Coast Guard – Adamjee Campus","campus",24.80575,67.15154,"South region · since 2006"],["Cowasjee Campus","campus",24.86187,66.98752,"South West region · since 1999"],["Crescent Steel Campus – I","campus",25.00347,67.08987,"South West region · since 1997"],["Crescent Steel Campus – III","campus",24.99322,67.0473,"South West region · since 1999"],["Crescent Steel Campus-II","campus",24.852,67.15973,"South region · since 1998"],["Crescent Steel Campus-VI","campus",24.85277,67.33996,"South region · since 2003"],["Dadabhoy Campus","campus",24.84241,67.26706,"South region · since 1999"],["DCD Campus-I","campus",24.88432,67.18352,"South region · since 2004"],["DCD Campus-II","campus",24.88432,67.18352,"South region · since 2005"],["DCD Campus-V","campus",24.88432,67.18352,"South region · since 2008"],["DCD Campus-VI","campus",24.88432,67.18352,"South region · since 2008"],["Deena Minoo Mistri Campus","campus",24.82111,67.11846,"South region · since 2013"],["Directors Campus II","campus",24.99861,67.04727,"South West region · since 1997"],["Diyar-e-Roshan Campus","campus",24.92519,66.9402,"South West region · since 2015"],["Dr Abdul Paracha TBD Campus","campus",24.83717,67.2138,"South region · since 2019"],["Dr. Azmina (TBD) Campus","campus",24.94692,67.00593,"South West region · since 2019"],["Dr. Suraiya & Rehana Campus","campus",24.92705,66.95882,"South West region · since 2006"],["Dubai Campus-II","campus",24.89181,67.29891,"South region · since 2002"],["Ekram Ul Haq Campus","campus",24.97893,66.98431,"South West region · since 2014"],["Engro Polymer Campus","campus",24.85278,67.42926,"South region · since 2015"],["Engro Polymer Hammer Goth TBD Campus","campus",24.85674,67.43132,"South region · since 2020"],["Engro Polymer Ibrahim Goth TBD Campus","campus",24.84077,67.43353,"South region · since 2020"],["FAS – Korangi","campus",24.80999,67.1721,"since 2019"],["Fatima & Sultana Sultan Campus","campus",24.89,67.3,"South region · since 2006"],["FATIMA AND ANWAR (ANDY) MERCHANT CAMPUS","campus",25.00341,67.08742,"South West region · since 2004"],["Fazalillahi Campus-I","campus",24.9163,66.94245,"South West region · since 1996"],["Fehmida Ajmal Memorial Campus Primary Morning","campus",24.82837,66.98138,"Karachi"],["Feroz Latif Campus","campus",24.95967,66.92379,"South West region · since 2017"],["Feroza Hasham Campus","campus",24.86068,67.20976,"South region · since 2013"],["Firozuddin A.Cassim-Landhi Campus TBD","campus",24.83897,67.17533,"South region · since 2017"],["FPS Silver Jubilee Campus","campus",25.06215,67.10891,"South West region · since 2009"],["FSB Campus","campus",25.00679,67.13785,"South West region · since 2007"],["Furqan Ahmed Khan Campus","campus",24.90726,67.28962,"South region · since 2008"],["Gatron Campus II","campus",24.9247,66.96237,"South West region · since 2005"],["Gauhar Ali Campus","campus",25.05471,67.10173,"South West region · since 2009"],["Ghori Campus","campus",25.06215,67.10891,"South West region · since 2009"],["Haji Mushtaq Ahmed Campus","campus",24.97931,67.03185,"South West region · since 2018"],["Halima Amdani Campus","campus",24.86098,66.97972,"South West region · since 2014"],["Hamida Amin Kothawala Campus","campus",25.00381,67.14206,"South West region · since 2008"],["Hashim Sayeed Campus","campus",25.01991,67.39231,"South region · since 2011"],["Hawks Bay Campus-I","campus",24.89621,66.8956,"South West region · since 2005"],["Hilton Pharma TBD","campus",24.85622,67.14065,"South region · since 2018"],["Humaira Hasan Campus","campus",24.87174,67.2843,"South region · since 2020"],["I.I.L Campus","campus",24.8359,67.23255,"South region · since 2004"],["Idrees Ismail Awan Campus","campus",24.95197,66.93935,"South West region · since 2010"],["INFAQ Campus I","campus",24.81745,67.22545,"South region · since 2002"],["INFAQ Campus II","campus",24.81745,67.22545,"South region"],["INFAQ Foundation Campus","campus",24.81745,67.22545,"South region · since 2007"],["Irfan Mowjee Campus","campus",24.885,67.26695,"South region · since 1999"],["Ismail Children Campus","campus",24.89621,66.8956,"South West region · since 2004"],["Jamila & Enver Murad Campus","campus",24.88159,66.82876,"South West region · since 2008"],["Jamila and Nayab Ali Siddiqui Campus","campus",24.89065,66.90544,"since 2021"],["Javat Foundation (TBD) Campus","campus",25.04607,67.01032,"South West region · since 2019"],["Jawaid Ekram Campus","campus",24.97893,66.98431,"South West region · since 2001"],["JBL Campus","campus",24.87035,67.25044,"South region · since 2000"],["Jeddy & Ziauddin Campus","campus",24.89026,66.90052,"South West region · since 2010"],["Kamran Siddiqui Campus","campus",24.83397,67.21161,"South region · since 2019"],["Keamari Sindh Police Campus – I","campus",24.82842,66.98132,"South West region · since 2010"],["KFC Pakistan Campus","campus",24.99173,67.09826,"South West region · since 2003"],["KPT Campus","campus",24.8219,66.9858,"South West region · since 2004"],["Lakhani Campus","campus",24.86326,66.97522,"South West region · since 2003"],["Late Mariam Bai Chapra Campus","campus",24.96602,67.04512,"South West region · since 1997"],["Lucknow Society TBD","campus",24.85622,67.14065,"South region · since 2018"],["Mahmood Bhai Sindh police Campus","campus",24.92812,66.95803,"South West region · since 2005"],["Mahomed Family Campus","campus",25.04607,67.01032,"South West region · since 2013"],["Manhattan Campus","campus",24.97931,67.03185,"South West region · since 2018"],["Maqbool H. Siddiqui Campus","campus",24.83897,67.17533,"South region · since 2013"],["Marium Bai AliMohamed Sait Campus","campus",24.96293,66.93013,"South West region · since 2006"],["Meghani Family Campus Primary Morning","campus",24.95816,67.01219,"South West region · since 2021"],["Mehr Zafar Campus","campus",25.01991,67.39231,"South region · since 2011"],["Mian Muhammad Yousuf Campus I","campus",24.95197,66.93935,"since 2004"],["Mian Zulfikar Ali Campus","campus",25.05471,67.10173,"South West region · since 2009"],["Mobilink Campus II","campus",25.04607,67.01032,"South West region · since 2007"],["Mohammad Ilyas and Akhtar Sultana Campus","campus",25.08656,67.14267,"South West region · since 2020"],["Muhammad Idrees Campus","campus",25.04604,67.01032,"South West region · since 2005"],["Muhammad Jawaid Iqbal – TBD","campus",24.97931,67.03185,"South West region · since 2016"],["Mumtaz and Malik Noorani Campus","campus",24.87162,67.28432,"South region · since 2018"],["Nafees Yasin Malik Campus","campus",24.85622,67.14065,"South region · since 2014"],["Nargis Noorani Campus","campus",24.87162,67.28432,"South region · since 2006"],["Naseem Faruq Campus","campus",24.83897,67.17533,"South region · since 2017"],["Naya Nazimabad Campus","campus",24.97931,67.03185,"South West region · since 2012"],["Nazira Muslim Campus","campus",24.88469,66.83045,"South West region · since 2013"],["NED Class of 84","campus",25.05471,67.10173,"South West region · since 2018"],["Niaz Ahmed Campus IV","campus",25.04739,67.10852,"South West region · since 2020"],["Noor Campus","campus",24.86748,67.35863,"South region · since 2014"],["Novatex Campus","campus",24.87035,67.25044,"South region · since 2004"],["Novatex Campus II","campus",24.87035,67.25044,"South region · since 2006"],["OGS Trust Campus","campus",25.03241,67.06157,"South West region · since 2017"],["Old Mutual Campus I","campus",24.8907,66.90563,"South West region · since 2006"],["Old Mutual Campus II","campus",25.01991,67.39231,"South region · since 2007"],["PARCO Campus I","campus",24.85748,67.26048,"South region · since 1997"],["Perveenbanoo & Sakkarkhanoo Campus","campus",24.86098,66.97972,"South West region · since 2014"],["PKIC Campus-I","campus",24.88632,67.25695,"South region · since 2002"],["PKIC Campus-II","campus",24.89107,66.89566,"South West region · since 2005"],["Prof Yameen & Enaya Muhammadi Campus","campus",24.86098,66.97972,"South West region · since 1996"],["Professor Amanat Ali Campus","campus",24.79415,67.13945,"South region · since 2016"],["Qadeer Campus","campus",24.97982,67.04891,"South West region · since 1997"],["Qamar Mumtaz Campus","campus",25.04739,67.10852,"South West region · since 2018"],["Rafia Siddiqui Campus","campus",25.04739,67.10852,"South West region · since 2006"],["Rajkotwala Campus","campus",25.04604,67.01032,"South West region · since 2005"],["Razia Gohar Campus","campus",25.05354,67.18618,"South West region · since 2015"],["Rehmat Campus","campus",24.88907,66.90412,"South West region · since 2005"],["Riaz Tata Campus","campus",24.82645,67.1577,"South region · since 2004"],["Rotary Metropolitan Campus","campus",25.03271,67.09219,"South West region · since 2002"],["S. A. S. A. Campus","campus",25.04604,67.01032,"South West region · since 2006"],["Saad Abu Baker Campus","campus",24.85292,67.64909,"South region · since 2020"],["Sadia Khatoon","campus",24.92705,66.95882,"South West region · since 2016"],["Saeeda & Khawaja Rashid Ahmad Campus","campus",25.04604,67.01032,"South West region · since 2006"],["Saeedabad Sindh police Campus I","campus",24.92705,66.95882,"South West region · since 2004"],["Safi Qureshey Campus","campus",24.88904,67.29597,"South region · since 2002"],["Saharay Campus","campus",24.89107,66.89566,"South West region · since 2004"],["Saker M. Habib Campus","campus",24.98219,66.99187,"South West region · since 1998"],["Salim Ahmed Family Campus","campus",24.83397,67.21161,"South region · since 2019"],["Salma Sher Campus","campus",24.9261,67.25511,"South region · since 2003"],["Sapphire Campus I","campus",24.9511,67.01603,"South West region · since 1997"],["Saya Campus","campus",24.84962,67.34098,"South region · since 2003"],["SEARLE Pakistan Campus","campus",24.99564,67.09478,"South West region · since 1997"],["Seattle IV – Barka Ekram Campus","campus",24.96293,66.93013,"South West region · since 2011"],["Shah Faisal – Sindh Police Campus","campus",24.87952,67.14483,"South region · since 2003"],["Shaikh Mohammad Obaid Campus","campus",25.0093,67.14258,"South West region · since 2003"],["Shakaz Campus","campus",24.87027,67.21797,"South region · since 2001"],["Shan-e-Hameed Campus","campus",24.88907,66.90412,"South West region · since 2020"],["Shereen and Aziz Ahmed Campus","campus",24.88802,67.22333,"South region · since 2005"],["Shirin Sultan Dossa Campus I","campus",24.98373,67.05002,"South West region · since 1997"],["Shirin Sultan Dossa Campus V","campus",24.92119,67.15562,"South region · since 2000"],["Shirin Sultan Dossa Campus VI","campus",24.87153,67.28426,"South region · since 2000"],["Shirin Sultan Dossa Campus XII","campus",24.98412,67.05015,"South West region · since 2002"],["Shirin Sultan Dossa Campus XIII","campus",24.88554,67.27097,"South region · since 2003"],["Shirin Sultan Dossa Campus XVI","campus",24.83629,67.07817,"South region · since 2006"],["Shirin Sultan Dossa Campus – IV","campus",25.00347,67.08987,"South West region · since 2000"],["Shirin Sultan Dossa Campus-VII","campus",24.88554,67.27097,"South region · since 2001"],["Shirin Sultan Dossa Campus-XIV","campus",24.8704,67.01925,"South West region · since 2004"],["Shirin Sultan Dossa Campus-XV","campus",24.87049,67.01955,"South West region · since 2004"],["Sikander Zaman and Meliha Campus","campus",24.85278,67.42926,"South region · since 2020"],["Silicon Valley Peace Campus","campus",24.90726,67.28962,"South region · since 2015"],["Soorty Campus","campus",24.97808,67.09723,"South West region · since 2000"],["Sultan Mowjee Campus","campus",24.84611,67.34829,"South region · since 2013"],["Sumar Goth Campus","campus",24.92519,66.9402,"South West region · since 2002"],["Syed Abdul Rashid & Shahida Begum","campus",24.97931,67.03185,"South West region · since 2014"],["Syedna Burhanuddin Campus","campus",24.86748,67.35863,"South region · since 2014"],["Sylvia Adams Trust Campus","campus",24.89337,66.89595,"South West region · since 2005"],["Taiser Town Campus","campus",25.03713,67.10485,"South West region · since 2005"],["The Jamil Campus","campus",25.08656,67.14267,"South West region · since 2015"],["The KDA Chapter Campus","campus",25.05471,67.10173,"South West region · since 2017"],["Tomini Shipping Campus I","campus",24.9313,66.94975,"South West region · since 1996"],["Tomini Shipping Campus-II","campus",25.01201,67.01458,"South West region · since 2003"],["U.I. Trust Campus","campus",24.86073,67.25975,"South region · since 1998"],["UA – MN Campus","campus",25.03167,67.09169,"South West region · since 2011"],["V.M.Gany Campus","campus",24.89035,67.23033,"South region · since 2000"],["Villie & Noshirwan Cowasjee Campus","campus",24.85292,67.64909,"South region · since 2019"],["Yaqub Ismail Campus","campus",25.04739,67.10852,"South West region · since 2007"],["Yasmeen Ekram campus","campus",24.95967,66.92379,"South West region · since 2017"],["Yunus Textile TBD","campus",24.83623,67.22636,"South region · since 2020"]];
+// =====================================================================================================
+// TCF web · Round 5 fixes. A walkthrough of the student tribute site, redrawn in code.
+// Map dots, district names and Karachi places come from the site's own data files.
+// =====================================================================================================
+const C = { ink: '#0d1f16', ink2: '#3c4b42', mute: '#6a776f', faint: '#a1aca5', line: '#d9e0d4', paper: '#f4f6ef', paper2: '#e9eee3', bar: '#eef0ea',
+  green: '#12804a', green2: '#0d6639', greenSoft: '#dcefe2', forest: '#0a2c1e', sun: '#f2c230', acc: '#12804a', dark: 'rgba(10,30,20,0.93)',
+  s0: '#d5e0d8', s1: '#8fd0a9', s2: '#2a9d62', s3: '#0b5e35', water: '#2f9fd6', train: '#ee8a2f' };
+const SANS = (px, w = 500) => `${w} ${px}px "DM Sans", system-ui, sans-serif`, MONO = (px, w = 500) => `${w} ${px}px "DM Mono", ui-monospace, monospace`;
+const WIN = { x: 80, y: 50, w: 1120, h: 620 }, TOP = 140;
+
+// ---------- the timeline: picture and sound both read these ----------
+const TL = {
+  D: 30.0,
+  intro: { tag: 0.1, w1: [0.25, 0.42], w2: [0.6, 0.75, 0.9], meta: 1.1, out: [2.0, 2.4], win: [2.1, 2.7] },
+  steps: [2.7, 9.2, 14.8, 20.4], stepsOut: 26.5,
+  scroll: [[9.2, 9.85], [14.8, 15.45]],
+  clicks: [10.65, 11.95, 13.25, 17.3, 23.1, 24.45],
+  ring: [10.65, 11.95, 13.25], ringIdx: [1, 2, 4],
+  guides: [10.2, 14.2],
+  page: 17.3, drag: [21.25, 22.05], pick: 23.1, fly: [23.15, 23.95], dir: 24.45, notif: [24.7, 26.4],
+  outro: { card: 26.8, w1: 26.95, w2: 27.4 },
+};
+const CAM = [[0, 640, 360, 1], [3.4, 640, 360, 1], [4.1, 850, 540, 1.75], [8.8, 850, 540, 1.75], [9.4, 640, 360, 1], [10.1, 640, 360, 1], [10.6, 665, 380, 1.1], [13.9, 665, 380, 1.1], [14.5, 640, 360, 1],
+  [15.6, 640, 360, 1], [16.2, 390, 430, 1.3], [18.5, 390, 430, 1.3], [19.2, 640, 360, 1], [23.9, 640, 360, 1], [24.35, 720, 300, 1.45], [26.1, 720, 300, 1.45], [26.8, 640, 380, 0.95], [30, 640, 380, 0.93]];
+// cursor: [t, x, y]; the hover path runs over Karachi, Hyderabad, Khairpur and Sukkur
+const MAP = { x: 660, y: 150, s: 0.5 }; const mp = (x, y) => [MAP.x + x * MAP.s, MAP.y + y * MAP.s];
+const RING = { x: 905, y: 405, r: 165 }; const ringPt = (i) => { const a = (-90 + 72 * i) * Math.PI / 180; return [RING.x + RING.r * Math.cos(a), RING.y + RING.r * Math.sin(a)]; };
+const CURSOR = [[2.7, 640, 640], [3.9, ...mp(396, 869)], [4.9, ...mp(396, 869)], [5.6, ...mp(472, 849)], [6.3, ...mp(472, 849)], [7.0, ...mp(506, 757)], [7.6, ...mp(506, 757)], [8.2, ...mp(510, 712)], [9.0, ...mp(510, 712)],
+  [10.3, ...ringPt(1)], [10.75, ...ringPt(1)], [11.6, ...ringPt(2)], [12.05, ...ringPt(2)], [12.9, ...ringPt(4)], [13.4, ...ringPt(4)], [14.3, 600, 620],
+  [16.9, 480, 641], [17.6, 480, 641], [20.9, 900, 440], [21.25, 900, 440], [22.05, 790, 490], [22.3, 790, 490], [22.9, 260, 476], [23.3, 260, 476], [24.15, 618, 283], [24.6, 618, 283], [25.6, 680, 360], [26.6, 680, 360]];
+const STEP_NAMES = ['Steady district hover', '5Cs stay in place', '8 campuses a page', 'Drag map, get directions'];
+const pressed = (t) => TL.clicks.some((c) => t > c - 0.02 && t < c + 0.1) || (t > TL.drag[0] && t < TL.drag[1]);
+
+// ---------- data from the site ----------
+const DIST = PKN.map(([name, schools, water, training]) => ({ name, schools, water: !!water, training: !!training }));
+const shade = (n) => (n >= 50 ? C.s3 : n >= 10 ? C.s2 : n > 0 ? C.s1 : C.s0);
+const CELL = 11, GRID = new Map();
+for (let i = 0; i < PKD.length; i += 3) { const k = Math.floor(PKD[i] / CELL) + ',' + Math.floor(PKD[i + 1] / CELL); (GRID.get(k) || GRID.set(k, []).get(k)).push(i); }
+function nearest(x, y, reach = 16) {
+  const gx = Math.floor(x / CELL), gy = Math.floor(y / CELL); let best = -1, bd = reach * reach;
+  for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const L = GRID.get(gx + a + ',' + (gy + b)); if (!L) continue; for (const i of L) { const dx = PKD[i] - x, dy = PKD[i + 1] - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } } }
+  return best < 0 ? null : PKD[best + 2];
+}
+const PLACES = PLC.map(([name, type, lat, lng, area]) => ({ name, type, lat, lng, area }));
+const AKB = PLACES.findIndex((p) => p.name === 'Akberali Campus');
+const TYPE = { head: 'Head office', college: 'College', office: 'Office', campus: 'Campus' };
+
+// ---------- desktop ----------
+function wallpaper(c, t) {
+  const g = c.createLinearGradient(0, 0, W, HH); g.addColorStop(0, '#0f3a28'); g.addColorStop(0.55, '#145c3c'); g.addColorStop(1, '#1d7a52'); c.fillStyle = g; c.fillRect(-400, -400, W + 800, HH + 800);
+  const b = c.createRadialGradient(300 + Math.sin(t * 0.25) * 80, 140, 0, 300, 140, 700); b.addColorStop(0, 'rgba(255,255,255,0.14)'); b.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = b; c.fillRect(-400, -400, W + 800, HH + 800);
+  const b2 = c.createRadialGradient(1100, 640 + Math.cos(t * 0.2) * 40, 0, 1100, 640, 600); b2.addColorStop(0, 'rgba(242,194,48,0.14)'); b2.addColorStop(1, 'rgba(242,194,48,0)'); c.fillStyle = b2; c.fillRect(-400, -400, W + 800, HH + 800);
+}
+
+// ---------- which page of the site is on screen ----------
+// 0 = hero map, 1 = 5Cs, 2 = Karachi. During a scroll the next section slides up from below.
+function sceneAt(t) { if (t < TL.scroll[0][0]) return [0, 0]; if (t < TL.scroll[0][1]) return [0, ez.inout3(span(t, ...TL.scroll[0]))]; if (t < TL.scroll[1][0]) return [1, 0]; if (t < TL.scroll[1][1]) return [1, ez.inout3(span(t, ...TL.scroll[1]))]; return [2, 0]; }
+
+function siteHeader(c, t) {
+  const [s, u] = sceneAt(t), act = u > 0.5 ? s + 1 : s;
+  c.fillStyle = C.paper; c.fillRect(WIN.x, 90, WIN.w, 50); c.fillStyle = C.line; c.fillRect(WIN.x, 139, WIN.w, 1);
+  c.fillStyle = C.green; c.beginPath(); c.arc(118, 115, 12, 0, 7); c.fill(); c.fillStyle = C.sun; c.beginPath(); c.arc(118, 115, 4.5, 0, 7); c.fill();
+  c.font = SANS(19, 700); c.fillStyle = C.forest; c.fillText('TCF web', 138, 122);
+  const nav = ['About', '5Cs', 'ALIPH', 'Karachi', 'Stories', 'Donate'], on = act === 1 ? 1 : act === 2 ? 3 : -1;
+  c.font = SANS(16, 500); let x = 452; softCard(c, 440, 99, 402, 34, 17, { blur: 10, offY: 2, shadow: 'rgba(0,0,0,0.06)' });
+  nav.forEach((n, i) => { const w = c.measureText(n).width + 22; if (i === on) { c.fillStyle = C.forest; rr(c, x - 6, 102, w, 28, 14); c.fill(); } c.fillStyle = i === on ? '#fff' : C.ink; c.fillText(n, x + 5, 122); x += w + 2; });
+  c.font = SANS(15, 600); c.strokeStyle = C.line; c.lineWidth = 1.5; rr(c, 960, 101, 112, 30, 15); c.stroke(); c.fillStyle = C.ink; c.fillText('Sound', 980, 121); c.fillStyle = C.mute; c.font = SANS(15, 400); c.fillText('off', 1031, 121);
+  c.fillStyle = C.green; rr(c, 1084, 100, 100, 32, 16); c.fill(); c.fillStyle = '#fff'; c.font = SANS(15, 700); c.fillText('Donate →', 1101, 121);
+}
+function gridBg(c) {
+  c.fillStyle = C.paper; c.fillRect(WIN.x, TOP, WIN.w, WIN.y + WIN.h - TOP); c.strokeStyle = 'rgba(18,128,74,0.06)'; c.lineWidth = 1;
+  for (let x = WIN.x; x < WIN.x + WIN.w; x += 48) { c.beginPath(); c.moveTo(x + 0.5, TOP); c.lineTo(x + 0.5, 1000); c.stroke(); }
+  for (let y = TOP; y < 1000; y += 48) { c.beginPath(); c.moveTo(WIN.x, y + 0.5); c.lineTo(WIN.x + WIN.w, y + 0.5); c.stroke(); }
+}
+
+// ---------- section 1: hero and the dotted map ----------
+function hoverAt(t) {
+  if (t < 3.8 || t > TL.scroll[0][0]) return null; const [x, y] = track(CURSOR, t);
+  return nearest((x - MAP.x) / MAP.s, (y - MAP.y) / MAP.s);
+}
+function heroScene(c, t) {
+  c.font = MONO(14); c.fillStyle = C.ink2; c.letterSpacing = '3px'; c.fillStyle = C.sun; c.beginPath(); c.arc(136, 206, 5, 0, 7); c.fill(); c.fillStyle = C.ink2; c.fillText('PAKISTAN · SINCE 1995', 150, 211); c.letterSpacing = '0px';
+  c.font = SANS(70, 700); c.fillStyle = C.forest; c.fillText('Agents of', 128, 290); c.fillText('positive', 128, 366);
+  c.font = 'italic 400 76px "Instrument Serif", Georgia, serif'; c.fillStyle = C.green; c.fillText('change.', 128, 444);
+  c.font = SANS(18, 400); c.fillStyle = C.ink2; c.fillText('A tribute to The Citizens Foundation,', 130, 494); c.fillText('by one of its students.', 130, 520);
+  c.fillStyle = C.green; rr(c, 128, 552, 118, 48, 24); c.fill(); c.font = SANS(18, 700); c.fillStyle = '#fff'; c.fillText('Donate →', 148, 582);
+  c.strokeStyle = C.ink; c.lineWidth = 1.5; rr(c, 258, 552, 160, 48, 24); c.stroke(); c.fillStyle = C.ink; c.fillText('Karachi map →', 276, 582);
+  // map glow
+  const gl = c.createRadialGradient(900, 420, 0, 900, 420, 320); gl.addColorStop(0, 'rgba(18,128,74,0.10)'); gl.addColorStop(1, 'rgba(18,128,74,0)'); c.fillStyle = gl; c.fillRect(560, TOP, 640, 540);
+  const h = hoverAt(t), app = span(t, 2.4, 3.4);
+  for (let i = 0; i < PKD.length; i += 3) {
+    const d = PKD[i + 2], [x, y] = mp(PKD[i], PKD[i + 1]), on = d === h;
+    const a = clamp(app * 1.6 - (PKD[i + 1] / 1000) * 0.6);
+    if (a <= 0) continue; c.globalAlpha = a; c.fillStyle = on ? C.forest : shade(DIST[d].schools); c.beginPath(); c.arc(x, y, on ? 2.3 : 1.8, 0, 7); c.fill();
+  }
+  c.globalAlpha = 1;
+  // tooltip: fixed size, always on screen, never blinks
+  const tx = 596, ty = 556, tw = 250, th = 64; softCard(c, tx, ty, tw, th, 12, { blur: 18, offY: 6 });
+  if (h == null) { c.font = SANS(15, 400); c.fillStyle = C.mute; c.fillText('Point at a district', tx + 14, ty + 38); }
+  else {
+    const d = DIST[h]; c.font = SANS(17, 700); c.fillStyle = C.ink; c.fillText(d.name, tx + 14, ty + 26);
+    const tags = []; if (d.schools > 0) tags.push(['Schools', C.s2]); if (d.training) tags.push(['Training', C.train]); if (d.water) tags.push(['Water plant', C.water]); if (!tags.length) tags.push(['No TCF work listed', C.faint]);
+    let x = tx + 14; c.font = SANS(12, 600); tags.forEach(([n, col]) => { const w = c.measureText(n).width + 22; c.fillStyle = C.paper2; rr(c, x, ty + 36, w, 20, 10); c.fill(); c.fillStyle = col; c.beginPath(); c.arc(x + 9, ty + 46, 3.5, 0, 7); c.fill(); c.fillStyle = C.ink2; c.fillText(n, x + 16, ty + 50); x += w + 5; });
+  }
+}
+
+// ---------- section 2: the 5Cs circle ----------
+const FIVE = [['Creative and Critical Thinking', 'Think'], ['Conceptual Knowledge', 'Know'], ['Confidence', 'Believe'], ['Core Values', 'Live'], ['Communication Skills', 'Speak']];
+function ringStep(t) { let i = 0; TL.ring.forEach((r, j) => { if (t >= r) i = TL.ringIdx[j]; }); return i; }
+function ringScene(c, t) {
+  const i = ringStep(t); let last = -1; TL.ring.forEach((r) => { if (t >= r) last = r; }); const f = last < 0 ? 1 : span(t, last, last + 0.35);
+  c.font = MONO(14); c.fillStyle = C.green; c.letterSpacing = '3px'; c.fillText('03', 130, 228); c.fillStyle = C.ink2; c.fillText('THE 5CS', 162, 228); c.letterSpacing = '0px';
+  c.font = SANS(64, 700); c.fillStyle = C.forest; c.fillText('Full', 128, 300); const fw = c.measureText('Full ').width;
+  c.font = 'italic 400 70px "Instrument Serif", Georgia, serif'; c.fillStyle = C.green; c.fillText('circle.', 128 + fw, 300);
+  c.save(); c.globalAlpha = 0.11 * f; c.font = SANS(150, 700); c.fillStyle = C.green; c.fillText(FIVE[i][1], 124, 470); c.restore();
+  c.save(); c.globalAlpha = f; c.font = SANS(34, 700); c.fillStyle = C.forest; c.fillText(FIVE[i][0], 128, 520); c.restore();
+  c.font = SANS(15, 400); c.fillStyle = C.mute; c.fillText('tcf.org.pk ↗', 130, 572);
+  // ring
+  c.strokeStyle = C.line; c.lineWidth = 2; c.beginPath(); c.arc(RING.x, RING.y, RING.r, 0, 7); c.stroke();
+  const prevI = (() => { let p = 0; TL.ring.forEach((r, j) => { if (t >= r + 0.5) p = TL.ringIdx[j]; }); return p; })();
+  const arcTo = lerp(prevI, i, ez.out3(f)), a0 = -Math.PI / 2; c.strokeStyle = C.green; c.lineWidth = 2.5; c.beginPath(); c.arc(RING.x, RING.y, RING.r, a0, a0 + (arcTo / 5) * Math.PI * 2 + 0.001); c.stroke();
+  FIVE.forEach(([n], j) => {
+    const [x, y] = ringPt(j), words = n.split(' '), lines = n.length > 16 ? (words.length > 2 ? [words.slice(0, 2).join(' '), words.slice(2).join(' ')] : words) : [n];
+    c.font = SANS(15, 600); const w = Math.max(...lines.map((l) => c.measureText(l).width)) + 28, h = lines.length * 19 + 14, on = j === i;
+    c.fillStyle = on ? C.green : C.paper; rr(c, x - w / 2, y - h / 2, w, h, Math.min(18, h / 2)); c.fill(); if (!on) { c.strokeStyle = C.line; c.lineWidth = 1.5; c.stroke(); }
+    c.fillStyle = on ? '#fff' : C.ink; c.textAlign = 'center'; lines.forEach((l, k) => c.fillText(l, x, y - (lines.length - 1) * 9.5 + k * 19 + 5)); c.textAlign = 'left';
+  });
+  c.fillStyle = C.forest; c.beginPath(); c.arc(RING.x, RING.y, 62, 0, 7); c.fill();
+  c.save(); c.globalAlpha = f; c.font = SANS(60, 700); c.fillStyle = '#fff'; c.textAlign = 'center'; c.fillText(String(i + 1), RING.x, RING.y + 21); c.restore();
+  // guide lines: the title and the name sit on the same line every step
+  const g = ez.out3(span(t, TL.guides[0], TL.guides[0] + 0.5)) * (1 - span(t, TL.guides[1], TL.guides[1] + 0.3));
+  if (g > 0) {
+    c.save(); c.globalAlpha = g; c.strokeStyle = C.sun; c.lineWidth = 2.5; c.setLineDash([8, 7]);
+    [304, 524].forEach((y) => { c.beginPath(); c.moveTo(110, y); c.lineTo(110 + 560 * g, y); c.stroke(); }); c.setLineDash([]);
+    c.font = MONO(15, 500); c.letterSpacing = '2px'; c.fillStyle = C.forest; [[312, 'FIXED'], [532, 'FIXED']].forEach(([y, s]) => { c.fillStyle = C.sun; rr(c, 598, y - 22, 76, 28, 14); c.fill(); c.fillStyle = C.forest; c.fillText(s, 610, y - 2); }); c.letterSpacing = '0px'; c.restore();
+  }
+}
+
+// ---------- section 3: Karachi list and map ----------
+const ROW = { x: 110, y: 196, h: 52, w: 420 }, MB = { x: 556, y: 166, w: 624, h: 484 }, MC = [868, 420];
+const pageAt = (t) => (t >= TL.page + 0.18 ? 1 : 0), activeAt = (t) => (t >= TL.pick ? AKB : 0);
+function karachiScene(c, t) {
+  // filter chips and search
+  c.font = SANS(15, 600); let x = ROW.x;
+  ['All', 'Head office', 'Offices', 'College', 'Campuses'].forEach((n, i) => { const w = c.measureText(n).width + 28; c.fillStyle = i === 0 ? C.forest : C.paper; rr(c, x, 150, w, 32, 16); c.fill(); if (i) { c.strokeStyle = C.line; c.lineWidth = 1.5; c.stroke(); } c.fillStyle = i === 0 ? '#fff' : C.ink2; c.fillText(n, x + 14, 171); x += w + 8; });
+  // list, one page of 8
+  const pg = pageAt(t), sw = span(t, TL.page, TL.page + 0.36), act = activeAt(t);
+  c.save(); c.beginPath(); c.rect(ROW.x - 10, ROW.y, ROW.w + 20, ROW.h * 8 + 2); c.clip();
+  const drawPage = (p, dx, a) => {
+    c.save(); c.globalAlpha = a; c.translate(dx, 0);
+    for (let r = 0; r < 8; r++) {
+      const idx = p * 8 + r, P = PLACES[idx], y = ROW.y + r * ROW.h, on = idx === act;
+      if (on) { c.fillStyle = 'rgba(18,128,74,0.07)'; rr(c, ROW.x - 6, y + 3, ROW.w + 12, ROW.h - 6, 10); c.fill(); }
+      c.fillStyle = C.line; c.fillRect(ROW.x, y, ROW.w, 1);
+      c.font = MONO(14); c.fillStyle = on ? C.green : C.mute; c.fillText(String(idx + 1).padStart(3, '0'), ROW.x, y + 32);
+      c.font = SANS(18, 700); c.fillStyle = on ? C.green : C.ink; c.fillText(P.name.length > 30 ? P.name.slice(0, 29) + '…' : P.name, ROW.x + 46, y + 24);
+      c.font = SANS(14, 400); c.fillStyle = C.mute; c.fillText(`${P.area} · ${TYPE[P.type]}`.slice(0, 46), ROW.x + 46, y + 43);
+      c.strokeStyle = on ? C.green : C.line; c.lineWidth = 1.5; c.beginPath(); c.arc(ROW.x + ROW.w - 10, y + 26, 6, 0, 7); c.stroke(); if (on) { c.fillStyle = C.green; c.fill(); }
+    }
+    c.restore();
+  };
+  if (sw > 0 && sw < 1) { const e = ez.inout3(sw); drawPage(0, -60 * e, 1 - e); drawPage(1, 60 * (1 - e), e); } else drawPage(pg, 0, 1);
+  c.restore(); c.fillStyle = C.line; c.fillRect(ROW.x, ROW.y + ROW.h * 8, ROW.w, 1);
+  // pager
+  const py = 641, k = 1 - 0.08 * Math.sin(Math.PI * span(t, TL.page, TL.page + 0.2));
+  [[140, '←', pg === 0], [480, '→', false]].forEach(([px, s, off], j) => { c.save(); c.translate(px, py); if (j) c.scale(k, k); c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, 20, 0, 7); c.fill(); c.strokeStyle = C.line; c.lineWidth = 1.5; c.stroke(); c.font = SANS(18, 700); c.fillStyle = off ? C.faint : C.ink; c.textAlign = 'center'; c.fillText(s, 0, 6); c.restore(); });
+  c.font = MONO(16, 500); c.fillStyle = C.ink2; c.textAlign = 'center'; c.letterSpacing = '2px'; c.fillText(pg ? '9–16 OF 200' : '1–8 OF 200', 310, py + 6); c.letterSpacing = '0px'; c.textAlign = 'left';
+  karachiMap(c, t);
+}
+// map view: geo centre and pixels per degree, moved by the drag and by the fly to a picked place
+const LAT0 = 24.9404, LNG0 = 67.2382, K0 = 700, COS = Math.cos(24.94 * Math.PI / 180);
+function view(t) {
+  const d = ez.out3(span(t, TL.drag[0], TL.drag[1])), dx = -110 * d, dy = 50 * d;
+  let lat = LAT0 + dy / K0, lng = LNG0 - dx / (K0 * COS), k = K0;
+  const f = ez.inout3(span(t, TL.fly[0], TL.fly[1]));
+  if (f > 0) { const P = PLACES[AKB]; lat = lerp(lat, P.lat, f); lng = lerp(lng, P.lng, f); k = lerp(K0, 1500, f); }
+  return { lat, lng, k };
+}
+const toPx = (v, la, ln) => [MC[0] + (ln - v.lng) * COS * v.k, MC[1] - (la - v.lat) * v.k];
+function karachiMap(c, t) {
+  const { x, y, w, h } = MB; softCard(c, x, y, w, h, 22, { fill: '#e6ebe3', blur: 30, offY: 12 });
+  c.save(); rr(c, x, y, w, h, 22); c.clip();
+  const v = view(t), act = activeAt(t);
+  // faint street grid that moves with the map
+  c.strokeStyle = 'rgba(13,102,57,0.08)'; c.lineWidth = 1; const step = 0.04 * v.k, ox = ((MC[0] - v.lng * COS * v.k) % step + step) % step, oy = ((MC[1] + v.lat * v.k) % step + step) % step;
+  for (let gx = x + ox - step; gx < x + w; gx += step) { c.beginPath(); c.moveTo(gx, y); c.lineTo(gx, y + h); c.stroke(); }
+  for (let gy = y + oy - step; gy < y + h; gy += step) { c.beginPath(); c.moveTo(x, gy); c.lineTo(x + w, gy); c.stroke(); }
+  const seen = new Set();
+  PLACES.forEach((P, i) => { const key = P.lat + ',' + P.lng; if (seen.has(key)) return; seen.add(key); const [px, py] = toPx(v, P.lat, P.lng); c.fillStyle = '#fff'; c.beginPath(); c.arc(px, py, 6.5, 0, 7); c.fill(); c.fillStyle = C.green; c.beginPath(); c.arc(px, py, 5, 0, 7); c.fill(); });
+  const A = PLACES[act], [ax, ay] = toPx(v, A.lat, A.lng), pulse = (t * 0.8) % 1;
+  c.strokeStyle = `rgba(242,194,48,${0.8 * (1 - pulse)})`; c.lineWidth = 2; c.beginPath(); c.arc(ax, ay, 9 + 22 * pulse, 0, 7); c.stroke();
+  c.fillStyle = C.forest; c.beginPath(); c.arc(ax, ay, 9, 0, 7); c.fill(); c.fillStyle = C.sun; c.beginPath(); c.arc(ax, ay, 6.5, 0, 7); c.fill();
+  c.restore();
+  // now showing
+  softCard(c, x + 16, y + 16, 268, 120, 14, { blur: 20, offY: 6 });
+  c.font = MONO(12); c.fillStyle = C.green; c.letterSpacing = '2px'; c.fillText('NOW SHOWING', x + 32, y + 42); c.letterSpacing = '0px';
+  const ch = span(t, TL.pick, TL.pick + 0.3); c.save(); c.globalAlpha = act === 0 ? 1 : ch;
+  c.font = SANS(18, 700); c.fillStyle = C.ink; c.fillText(A.name, x + 32, y + 68); c.font = SANS(14, 400); c.fillStyle = C.mute; c.fillText(A.area.slice(0, 34), x + 32, y + 90); c.restore();
+  const dk = 1 - 0.08 * Math.sin(Math.PI * span(t, TL.dir, TL.dir + 0.2));
+  c.save(); c.translate(x + 62, y + 119); c.scale(dk, dk); c.font = SANS(15, 700); c.fillStyle = C.green; c.textAlign = 'center'; c.fillText('Directions ↗', 0, 0); c.fillRect(-46, 4, 92, 1.5); c.restore();
+  c.font = SANS(15, 600); c.fillStyle = C.ink2; c.fillText('Source ↗', x + 140, y + 119);
+  // controls
+  softCard(c, x + w - 152, y + 16, 136, 34, 17, { blur: 10, offY: 3 }); c.font = SANS(14, 600); c.fillStyle = C.ink; c.fillText('Show all Karachi', x + w - 140, y + 38);
+  c.fillStyle = 'rgba(255,255,255,0.92)'; rr(c, x + 16, y + h - 46, 232, 30, 15); c.fill(); c.font = SANS(14, 500); c.fillStyle = C.ink2; c.fillText('Drag to move · pinch to zoom', x + 32, y + h - 26);
+  softCard(c, x + w - 50, y + h - 96, 34, 72, 8, { blur: 8, offY: 2 }); c.font = SANS(22, 500); c.fillStyle = C.ink; c.textAlign = 'center'; c.fillText('+', x + w - 33, y + h - 68); c.fillText('−', x + w - 33, y + h - 33); c.textAlign = 'left';
+}
+
+// ---------- the browser window ----------
+function appWindow(c, t) {
+  const { x, y, w, h } = WIN;
+  c.save(); c.shadowColor = 'rgba(0,0,0,0.35)'; c.shadowBlur = 60; c.shadowOffsetY = 24; c.fillStyle = C.paper; rr(c, x, y, w, h, 14); c.fill(); c.restore();
+  c.save(); rr(c, x, y, w, h, 14); c.clip();
+  gridBg(c);
+  const [s, u] = sceneAt(t), SC = [heroScene, ringScene, karachiScene], H = 530;
+  c.save(); c.beginPath(); c.rect(x, TOP, w, y + h - TOP); c.clip();
+  c.save(); c.translate(0, -u * H); SC[s](c, t); c.restore();
+  if (u > 0) { c.save(); c.translate(0, (1 - u) * H); c.fillStyle = C.paper; c.fillRect(x, TOP, w, H + 40); SC[s + 1](c, t); c.restore(); }
+  c.restore();
+  siteHeader(c, t);
+  c.fillStyle = C.bar; c.fillRect(x, y, w, 40); c.fillStyle = C.line; c.fillRect(x, y + 40, w, 1);
+  ['#f26d60', '#f5be4f', '#58c454'].forEach((col, i) => { c.fillStyle = col; c.beginPath(); c.arc(104 + i * 20, 70, 6, 0, 7); c.fill(); });
+  c.fillStyle = '#fff'; rr(c, 470, 57, 340, 26, 13); c.fill(); c.font = SANS(14, 500); c.fillStyle = C.mute; c.textAlign = 'center'; c.fillText('tcf-web · preview', 640, 75); c.textAlign = 'left';
+  c.restore();
+}
+function spotlight(c, x, y, w, h, a) {
+  if (a <= 0) return; c.save(); c.fillStyle = `rgba(10,20,14,${0.38 * a})`; c.beginPath(); c.rect(-600, -600, W + 1200, HH + 1200); c.roundRect(x, y, w, h, 14); c.fill('evenodd');
+  c.strokeStyle = `rgba(242,194,48,${a})`; c.lineWidth = 3; rr(c, x, y, w, h, 14); c.stroke(); c.restore();
+}
+function cursor(c, t) {
+  if (t < CURSOR[0][0]) return; const [x, y] = track(CURSOR, t), a = span(t, CURSOR[0][0], CURSOR[0][0] + 0.3) * (1 - span(t, 26.5, 26.8)); if (a <= 0) return;
+  c.save(); c.globalAlpha = a;
+  for (const ct of TL.clicks) { const r = span(t, ct, ct + 0.5); if (r > 0 && r < 1) { c.strokeStyle = `rgba(18,128,74,${0.9 * (1 - r)})`; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 8 + 30 * ez.out3(r), 0, 7); c.stroke(); c.fillStyle = `rgba(18,128,74,${0.18 * (1 - r)})`; c.fill(); } }
+  if (t > TL.drag[0] && t < TL.drag[1] + 0.15) { c.fillStyle = 'rgba(18,128,74,0.22)'; c.beginPath(); c.arc(x, y, 16, 0, 7); c.fill(); }
+  cursorArrow(c, x, y, pressed(t) ? 1.12 : 1.3); c.restore();
+}
+
+// ---------- screen-space overlays ----------
+function titleCard(c, t) {
+  const I = TL.intro, out = ez.in3(span(t, I.out[0], I.out[1])); if (out >= 1) return;
+  c.save(); c.globalAlpha = 1 - out; c.translate(0, -60 * out);
+  c.font = MONO(22, 500); c.fillStyle = 'rgba(255,255,255,0.78)'; c.letterSpacing = '5px'; c.textAlign = 'center'; c.globalAlpha *= span(t, I.tag, I.tag + 0.3); c.fillText('TCF WEB · A STUDENT TRIBUTE', 640, 236); c.restore();
+  c.save(); c.globalAlpha = 1 - out; c.translate(0, -60 * out); const F = SANS(96, 700);
+  riseLine(c, [['Round', I.w1[0]], ['5', I.w1[1], C.sun]], 640, 350, F, '#ffffff', t, { align: 'center' });
+  riseLine(c, [['fixes', I.w2[0]]], 640, 452, F, '#ffffff', t, { align: 'center' });
+  const m = ez.outExpo(span(t, I.meta, I.meta + 0.5)); if (m > 0) { c.globalAlpha *= m; c.font = MONO(22, 500); c.letterSpacing = '4px'; const s = '4 FIXES · READY TO REVIEW', w = c.measureText(s).width + 48; c.fillStyle = 'rgba(255,255,255,0.14)'; rr(c, 640 - w / 2, 500, w, 46, 23); c.fill(); c.fillStyle = '#fff'; c.textAlign = 'center'; c.fillText(s, 640 + 2, 531); }
+  c.restore();
+}
+function stepCallout(c, t) {
+  const S = TL.steps; let i = -1; S.forEach((s, j) => { if (t >= s) i = j; }); if (i < 0) return;
+  const inn = ez.outExpo(span(t, S[i], S[i] + 0.45)), out = ez.in3(span(t, TL.stepsOut, TL.stepsOut + 0.3)), a = (i === 0 ? inn : 1) * (1 - out); if (a <= 0) return;
+  const label = STEP_NAMES[i]; c.save(); c.font = SANS(28, 700); const lw = c.measureText(label).width; c.font = MONO(16, 500); const nw = c.measureText(`${i + 1}/4`).width; const w = lw + nw + 120, X = 1232 - w;
+  c.globalAlpha = a; c.translate(50 * (1 - (i === 0 ? inn : 1)) + 60 * out, 0);
+  c.fillStyle = C.dark; rr(c, X, 612, w, 64, 32); c.fill();
+  const sw = i > 0 ? inn : 1; c.save(); c.translate(X + 32, 644); c.scale(ez.back(sw, 2), ez.back(sw, 2)); c.fillStyle = C.green; c.beginPath(); c.arc(0, 0, 20, 0, 7); c.fill(); c.font = MONO(22, 500); c.fillStyle = '#fff'; c.textAlign = 'center'; c.fillText(String(i + 1), 0, 8); c.restore();
+  c.save(); c.beginPath(); c.rect(X + 62, 616, w - 70, 56); c.clip(); c.font = SANS(28, 700); c.fillStyle = '#fff'; c.fillText(label, X + 68, 654 + (1 - sw) * 40);
+  c.font = MONO(16, 500); c.fillStyle = 'rgba(255,255,255,0.5)'; c.fillText(`${i + 1}/4`, X + 68 + lw + 16, 652 + (1 - sw) * 40); c.restore();
+  c.restore();
+}
+function notification(c, t) {
+  const [n0, n1] = TL.notif, a = ez.outExpo(span(t, n0, n0 + 0.45)) * (1 - ez.in3(span(t, n1, n1 + 0.3))); if (a <= 0) return;
+  const P = PLACES[AKB];
+  c.save(); c.translate((1 - a) * 420, 0); c.fillStyle = 'rgba(250,250,248,0.97)'; c.shadowColor = 'rgba(0,0,0,0.3)'; c.shadowBlur = 30; c.shadowOffsetY = 10; rr(c, 840, 22, 410, 86, 18); c.fill(); c.shadowColor = 'transparent';
+  c.fillStyle = C.green; rr(c, 858, 42, 46, 46, 12); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 3; c.lineJoin = 'round'; c.beginPath(); c.moveTo(881, 52); c.lineTo(893, 76); c.lineTo(881, 70); c.lineTo(869, 76); c.closePath(); c.stroke();
+  c.font = SANS(18, 700); c.fillStyle = C.ink; c.fillText('Google Maps directions', 918, 60); c.font = MONO(16, 500); c.fillStyle = C.mute; c.fillText(`to ${P.lat}, ${P.lng}`, 918, 88);
+  c.restore();
+}
+function outroCard(c, t) {
+  const O = TL.outro, a = ez.outExpo(span(t, O.card, O.card + 0.5)); if (a <= 0) return;
+  c.save(); c.globalAlpha = a; c.translate(-60 * (1 - a), 0); c.fillStyle = C.dark; rr(c, 48, 548, 560, 128, 24); c.fill();
+  checkMark(c, 102, 612, 26, span(t, O.card + 0.15, O.card + 0.5), '#1fb46e');
+  rise(c, 'Ready to review.', 146, 610, SANS(40, 700), '#fff', O.w1, t);
+  rise(c, 'Pull request #1 on tcf-web', 148, 648, SANS(24, 500), 'rgba(255,255,255,0.66)', O.w2, t);
+  c.restore();
+}
+
+function explainer(ctx, t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  const [cx, cy, z] = track(CAM, t);
+  ctx.save(); ctx.translate(640, 360); ctx.scale(z, z); ctx.translate(-cx, -cy);
+  wallpaper(ctx, t);
+  const I = TL.intro, wa = ez.outExpo(span(t, I.win[0], I.win[1]));
+  if (wa > 0) { ctx.save(); ctx.globalAlpha = Math.min(1, wa * 1.4); ctx.translate(640, 360 + 50 * (1 - wa)); const s = 0.9 + 0.1 * wa; ctx.scale(s, s); ctx.translate(-640, -360); appWindow(ctx, t); ctx.restore(); }
+  spotlight(ctx, 110, 612, 400, 58, span(t, 16.6, 16.9) * (1 - span(t, 18.0, 18.3)));
+  spotlight(ctx, MB.x + 10, MB.y + 10, 282, 132, span(t, 24.6, 24.9) * (1 - span(t, 26.0, 26.3)));
+  cursor(ctx, t);
+  ctx.restore();
+  titleCard(ctx, t); stepCallout(ctx, t); notification(ctx, t); outroCard(ctx, t);
+  const v = ctx.createRadialGradient(640, 360, 420, 640, 360, 860); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.18)'); ctx.fillStyle = v; ctx.fillRect(0, 0, W, HH);
+}
+
+// =================================== SOUND SCORE ===================================
+// Calm and tactile: warm pad, mouse clicks, a soft tick as each district name changes,
+// chimes for new steps, whooshes on scrolls and camera moves, a ping when directions open.
+function scoreSound(k) {
+  { const k0 = k, G = 2.0; k = Object.assign({}, k0, { voice: (t, p) => k0.voice(t, Object.assign({}, p, { gain: (p.gain == null ? 0.3 : p.gain) * G })), hiss: (t, p) => k0.hiss(t, Object.assign({}, p, { gain: (p.gain == null ? 0.3 : p.gain) * G })), play: (n, t, o = {}) => k0.play(n, t, Object.assign({}, o, { gain: (o.gain == null ? 1 : o.gain) * G })) }); }
+  const I = TL.intro;
+  const rise1 = (t, g = 1) => { k.voice(t, { f: [[0, 700], [0.05, 1050]], dur: 0.07, gain: 0.06 * g, soft: true }); k.hiss(t, { dur: 0.012, filter: 'highpass', ff: 6000, gain: 0.04 * g, soft: true }); };
+  const chime = (t, n1 = 'E6', n2 = 'B6', g = 1, pan = 0) => { k.voice(t, { f: n1, dur: 0.5, gain: 0.07 * g, a: 0.003, verb: 0.3, pan }); k.voice(t + 0.08, { f: n2, dur: 0.7, gain: 0.06 * g, a: 0.003, verb: 0.3, pan }); };
+  const camMove = (t, dir = 1, g = 1) => k.hiss(t, { color: 'pink', dur: 0.6, filter: 'bandpass', ff: dir > 0 ? [[0, 400], [0.4, 1500]] : [[0, 1500], [0.5, 400]], q: 0.8, gain: 0.07 * g, a: 0.3, soft: true });
+  padBed(k, 0.1, TL.D - 0.2, { bpm: 80, gain: 1, cut: 1200, chords: [['D3', 'F#3', 'A3', 'C#4'], ['B2', 'D3', 'F#3', 'A3'], ['G2', 'B2', 'D3', 'F#3'], ['A2', 'C#3', 'E3', 'G#3']], hats: [2.8, 26.6] });
+  // title
+  k.play('tick', I.tag, { f: 3800, gain: 0.3, soft: true }); I.w1.concat(I.w2).forEach((t) => rise1(t)); k.play('pop', I.meta, { f: 820, gain: 0.4 });
+  k.play('whoosh', I.out[0], { dur: 0.6, gain: 0.45, dir: 1, top: 2200 }); k.play('pop', I.win[0] + 0.2, { f: 520, gain: 0.35 });
+  TL.steps.forEach((t, i) => { chime(t + 0.05, ['E6', 'F#6', 'A6', 'B6'][i], ['B6', 'C#7', 'E7', 'F#7'][i], 0.9, -0.5); k.play('whoosh', t, { dur: 0.35, gain: 0.18, dir: 1, top: 1600, soft: true }); });
+  TL.clicks.forEach((t) => k.play('click', t, { gain: 0.9 }));
+  for (let i = 1; i < CAM.length; i++) { const [a, , , za] = CAM[i - 1], [b, , , zb] = CAM[i]; if (Math.abs(zb - za) > 0.05 && b - a < 1) camMove(a, zb > za ? 1 : -1); }
+  // a soft tick each time the hovered district changes (sampled from the same picture code)
+  let prev = null; for (let t = 3.8; t < TL.scroll[0][0]; t += 1 / 30) { const h = hoverAt(t); if (h !== prev && h != null) k.play('tick', t, { f: 3000, gain: 0.22, soft: true }); prev = h; }
+  // scrolls
+  TL.scroll.forEach(([a]) => k.play('whoosh', a, { dur: 0.6, gain: 0.3, dir: 1, top: 1800, soft: true }));
+  TL.ring.forEach((t, i) => k.play('pop', t + 0.04, { f: 700 + i * 120, gain: 0.3 }));
+  k.play('whoosh', TL.page, { dur: 0.35, gain: 0.25, dir: 1, top: 2000, soft: true });
+  k.hiss(TL.drag[0], { color: 'pink', dur: TL.drag[1] - TL.drag[0], filter: 'bandpass', ff: 900, q: 0.7, gain: 0.05, a: 0.15, soft: true });
+  k.play('whoosh', TL.fly[0], { dur: 0.7, gain: 0.3, dir: 1, top: 2000, soft: true }); k.play('pop', TL.fly[1] - 0.05, { f: 760, gain: 0.4 });
+  k.play('ping', TL.notif[0] + 0.1, { gain: 0.6 });
+  k.play('whoosh', TL.outro.card, { dur: 0.5, gain: 0.3, dir: 1, top: 1800 }); rise1(TL.outro.w1); rise1(TL.outro.w2, 0.7);
+  ['D4', 'F#4', 'A4', 'C#5'].forEach((n, i) => k.voice(TL.outro.card + 0.2 + i * 0.07, { f: n, dur: 1.8, gain: 0.045, a: 0.01, verb: 0.4, pan: (i - 1.5) * 0.25 }));
+}
+
+// =================================== PLAYER ===================================
+const cvs = document.getElementById('stage'), ctx = cvs.getContext('2d');
+const DURATION = TL.D;
+window.seek = (t) => explainer(ctx, clamp(t, 0, DURATION));
+window.DURATION = DURATION;
+window.scoreSound = scoreSound;
+window.SFX = SFX;
+
+const ui = { play: document.getElementById('play'), scrub: document.getElementById('scrub'), time: document.getElementById('time'), sound: document.getElementById('sound'), loop: document.getElementById('loop'), vo: document.getElementById('vofile'), note: document.getElementById('vonote') };
+let T = 0, playing = false, last = 0, soundOn = true, loopOn = true, stopSound = null, voAudio = null;
+const fmt = (t) => t.toFixed(2) + ' / ' + DURATION.toFixed(2);
+function draw() { window.seek(T); ui.scrub.value = T; ui.time.textContent = fmt(T); }
+function startAudio() {
+  stopAudio(); if (!playing) return;
+  if (soundOn) stopSound = SFX.live(scoreSound, T, { voiceover: !!voAudio });
+  if (voAudio) { try { voAudio.currentTime = T; voAudio.play().catch(() => {}); } catch (e) {} }
+}
+function stopAudio() { if (stopSound) { stopSound(); stopSound = null; } if (voAudio) voAudio.pause(); }
+function setPlaying(p) { playing = p; ui.play.textContent = p ? 'Pause' : 'Play'; last = performance.now(); if (p) startAudio(); else stopAudio(); }
+function tick(now) {
+  if (playing) {
+    T += (now - last) / 1000; last = now;
+    if (T >= DURATION) { if (loopOn) { T = 0; startAudio(); } else { T = DURATION; setPlaying(false); } }
+    draw();
+  }
+  requestAnimationFrame(tick);
+}
+ui.play.addEventListener('click', () => { if (!playing && T >= DURATION) T = 0; setPlaying(!playing); });
+ui.scrub.addEventListener('input', () => { T = parseFloat(ui.scrub.value); draw(); if (playing) startAudio(); });
+ui.sound.addEventListener('click', () => { soundOn = !soundOn; ui.sound.setAttribute('aria-pressed', soundOn); ui.sound.textContent = soundOn ? 'Sound on' : 'Sound off'; if (playing) startAudio(); });
+ui.loop.addEventListener('click', () => { loopOn = !loopOn; ui.loop.setAttribute('aria-pressed', loopOn); });
+ui.vo.addEventListener('change', () => {
+  const f = ui.vo.files && ui.vo.files[0]; if (!f) return;
+  if (voAudio) { voAudio.pause(); URL.revokeObjectURL(voAudio.src); }
+  voAudio = new Audio(URL.createObjectURL(f)); ui.note.textContent = 'Voiceover loaded: ' + f.name + '. Effects use the lighter mix.';
+  if (playing) startAudio();
+});
+(async () => {
+  try { await Promise.all(['700 30px "DM Sans"', '600 30px "DM Sans"', '500 30px "DM Sans"', '400 30px "DM Sans"', '500 20px "DM Mono"', 'italic 400 30px "Instrument Serif"'].map((f) => document.fonts.load(f, 'AaZz09'))); await document.fonts.ready; } catch (e) {}
+  T = 6.0; draw(); window.__ready = true;
+  requestAnimationFrame((n) => { last = n; tick(n); });
+})();
+</script>
