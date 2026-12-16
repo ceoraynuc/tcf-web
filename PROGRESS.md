@@ -19,3 +19,8 @@
 
 ## Onto `main` — 15 Dec 2026, 1:19 AM check-up
 Rounds 3 + 4 lived only in the project doc `claude/tcf-web-src-latest.tar.gz.b64`; `main` still had round 2. Copied the round-4 source onto `main` (CI workflow kept). **Test:** `npm run build` ok; `scripts/shoot.cjs` at 1440×900 and 390×844 + reduced motion: all interactions pass (200 places, filters, search, map fly + route, tiles load, drag strip, donate → tcf.org.pk/donate in a new tab, copy, mobile menu), 0 console errors, 0 px overflow. New `media/screens/` and a 55 s `media/tcf-walkthrough.mp4`.
+
+## Round 5 — 16 Dec 2026 (Rayyan's notes)
+**Asked:** hover blinks and the district counts clutter the hero; replace the sound (Rayyan picks it); the 5Cs parts move up and down while scrolling; "Live across Karachi" has a big scroll bar and the map should move by touch; campus directions look wrong.
+**Built:** hero hover now picks the nearest dot (the gaps between dots used to clear it every few pixels), tooltip has a fixed size and shows tags, no counts. 5Cs panel uses CSS sticky instead of a GSAP pin, and the word and number only fade. Karachi list is paged with no inner scroll bar; shared pins grouped; fake curved route removed; Directions opens real Google Maps directions; map refits once visible, "Show all Karachi" button, zoom buttons bottom right, map layers kept under the top bar, `data-lenis-prevent` on the map. Sounds load from `public/sounds/` when present.
+**Test:** `npm run build` ok; hover steady across districts; 5Cs title, ring and name stay at the same y through all five steps; list has no scroll; touch drag moves the map (Chrome touch emulation). Map tiles couldn't load in the test environment (tile host blocked there), so the map shows grey in this round's video.

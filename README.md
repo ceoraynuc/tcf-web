@@ -12,11 +12,11 @@ Green theme, very few words. Components follow the coffee-shop reference (`desig
 
 - **Welcome:** dark green screen, "Taleem" fades in, a thin line fills, the page appears (~1.5 s). Tap or any key skips; off with reduced motion.
 - **Logo:** TCF's leaf logo in the top bar and footer, added at Rayyan's request (`public/tcf-leaf.png`, `public/tcf-logo-light.png`). Public use of TCF's logo normally needs TCF's permission.
-- **Hero:** a real dotted map of Pakistan (district boundaries from geoBoundaries). District dots are green where TCF lists schools (darker = more campuses). Markers show TCF's vocational training districts (orange), clean-water plant districts (blue), offices (dark) and TCF College (yellow). Legend chips turn layers on and off; hovering a district shows its name and counts.
+- **Hero:** a real dotted map of Pakistan (district boundaries from geoBoundaries). District dots are green where TCF lists schools (darker = more campuses). Markers show TCF's vocational training districts (orange), clean-water plant districts (blue), offices (dark) and TCF College (yellow). Legend chips turn layers on and off; pointing at a district shows its name and what TCF runs there (no counts).
 - **Our story · More than schools · Taleem wipe:** vision/mission, short timeline, programme carousel.
-- **The 5Cs:** a ring with TCF's five names on it, a dot that travels the ring as you scroll, the step number in the centre and one big faded word per step. Names exactly as on tcf.org.pk/education-programme.
+- **The 5Cs:** a ring with TCF's five names on it, a dot that travels the ring as you scroll, the step number in the centre and one big faded word per step. The panel stays fixed while you scroll through it (CSS sticky); only the dot, the step and the words change. Names exactly as on tcf.org.pk/education-programme.
 - **Numbers + ALIPH:** rolling stats, then five big letter cards (Ardour, Leadership, Integrity, Perseverance, Humility). The short line shows on hover/focus. Labelled as Rayyan's memory as an alumnus.
-- **Live across Karachi:** a real street map (Leaflet + OpenStreetMap tiles, tinted green) with all 198 Karachi campuses listed on tcf.org.pk at the coordinates from each campus page, plus the head office and TCF College. Numbered list with search, Directions (Google Maps) and Source links; filters Head office · Offices · College · Campuses. Picking a place flies the map to it, shows a "Now showing" card with its coordinates and draws a curved route from the head office.
+- **Live across Karachi:** a real street map (Leaflet + OpenStreetMap tiles, tinted green) with all 198 Karachi campuses listed on tcf.org.pk at the coordinates from each campus page, plus the head office and TCF College. Campuses that share one pin share one marker. Paged list (8 per page, 5 on phones; no inner scroll bar) with search and filters Head office · Offices · College · Campuses. Picking a place flies the map to it and shows a "Now showing" card with Directions (Google Maps directions to the pin) and Source. The map drags with a finger or the mouse, zooms by pinch, the +/− buttons, or the wheel after a click; "Show all Karachi" resets it.
 - **Stories:** dark reel strip with tilted, fanned 3D cards that move with scroll and can be dragged. Rayyan's featured card, three official TCF YouTube videos (click-to-load youtube-nocookie embeds) and three TCF alumni articles.
 - **Get involved:** TCF's volunteer, internship, fundraising and careers pages.
 - **Donate:** a light card with a big amount, Once/Monthly toggle, TCF's preset amounts, a custom amount field and the four TCF causes. One button: **Continue on tcf.org.pk** (new tab), plus TCF UK/USA/Canada. **No payments, no bank details.**
@@ -48,6 +48,7 @@ Stack: Vite + React + TypeScript, GSAP + ScrollTrigger, Lenis, Leaflet. `npm run
 | Numbers, 5Cs, ALIPH, programmes, timeline, donate options, contact details | `src/data/site.ts` |
 | **Logo** | `src/components/Brand.tsx` — the site uses an original wordmark. To use TCF's official logo (with TCF's permission), put it at `public/tcf-logo.svg` and set `LOGO_SRC` |
 | Colours | `:root` variables at the top of `src/styles.css` |
+| **Sounds** | drop `tick.mp3`, `pop.mp3`, `on.mp3` (or .ogg/.wav) into `public/sounds/`: see `public/sounds/README.md` |
 
 When you change a fact, update `SOURCES.md` too.
 

@@ -20,9 +20,10 @@ export default function Ring() {
     const el = section.current!;
     const mm = gsap.matchMedia();
     mm.add('(min-width: 0px)', () => {
+      // The panel stays put with CSS position: sticky (no GSAP pin), so nothing jumps up or down
+      // while scrolling; the trigger only reads progress through the tall section.
       st.current = ScrollTrigger.create({
-        trigger: el, start: 'top top', end: () => `+=${window.innerHeight * 2}`,
-        pin: el.querySelector('.ring__pin') as HTMLElement, scrub: true,
+        trigger: el, start: 'top top', end: 'bottom bottom',
         onUpdate: (self) => {
           setProg(self.progress);
           const s = Math.min(N - 1, Math.floor(self.progress * N * 0.999));

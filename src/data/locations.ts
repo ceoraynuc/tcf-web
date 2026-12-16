@@ -54,5 +54,6 @@ export const PLACES: Place[] = [
   })),
 ];
 
+// Real turn-by-turn directions from wherever the visitor is, to the exact pin.
 export const directionsUrl = (p: Place) =>
-  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.query)}`;
+  `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`;
