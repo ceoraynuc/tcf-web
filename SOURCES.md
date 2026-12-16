@@ -38,6 +38,14 @@ Every number and fact on the site, and where it came from. Checked 8 December 20
 | TCF College, Qayyumabad | OpenStreetMap: "TCF School & college - Qayyumabad", TCF School Road, Defence View | OpenStreetMap position |
 | 198 Karachi campuses (names, region, start year) | Every Karachi campus listed on [tcf.org.pk/our-schools](https://www.tcf.org.pk/our-schools/); each links its own page | Coordinates from the map link on each campus page. Left out: Pakistan Railway TCF Campus (no map link) and three campuses whose page pin is in the sea (Sayada Zahra Alam, BHMA Trust Campus II, Badaruddin & Rashida Qazi) |
 
+Location check (16 Dec 2026):
+- TCF's campus pages give no street address, only the map pin, so the pins can't be cross-checked against a second source one by one. Re-read on tcf.org.pk: Villie & Noshirwan Cowasjee, Saad Abu Baker and Akberali still give the same pins.
+- Campuses named after an area sit in that area: Keamari Sindh Police, Shah Faisal Sindh Police, FAS Korangi, Landhi, Lucknow Society, Taiser Town, Naya Nazimabad, Ibrahim Goth, Saeedabad, Hawks Bay.
+- 42 pins are shared by 2 to 5 campuses (same building or compound). The map shows one marker per pin and names every campus at it.
+- Saad Abu Baker and Villie & Noshirwan Cowasjee (67.649° E) are pinned past Karachi's eastern edge, towards Gharo. TCF lists them under Karachi; kept as TCF gives them.
+- Fatima & Sultana Sultan Campus has a rough pin on its page (24.89, 67.3).
+- The site used to draw a curved line from the head office to each campus. It wasn't a road route, so it was removed; Directions now opens Google Maps directions to the pin.
+
 Map tiles: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, shown with Leaflet.
 
 ## Videos (stories strip)

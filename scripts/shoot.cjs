@@ -48,13 +48,13 @@ fs.mkdirSync(out, { recursive: true });
     await go('#campuses', 0);
     const counts = {};
     await page.fill('.loc-search', 'saya'); await page.waitForTimeout(200); r.searchSaya = await page.$$eval('.place', (x) => x.length); await page.fill('.loc-search', '');
-    for (const f of ['Head office', 'Offices', 'College', 'Campuses', 'All']) { await page.click(`.chips .chip:has-text("${f}")`); await page.waitForTimeout(250); counts[f] = await page.$$eval('.place', (x) => x.length); }
+    for (const f of ['Head office', 'Offices', 'College', 'Campuses', 'All']) { await page.click(`.chips .chip:has-text("${f}")`); await page.waitForTimeout(250); counts[f] = await page.textContent('.pager__count'); }
     r.filterCounts = counts;
+    r.listScroll = await page.$eval('.places', (e) => e.scrollHeight - e.clientHeight);
     await page.click('.place__btn:has-text("Saya Foundation")');
     await page.waitForTimeout(2600);
     r.nowShowing = await page.textContent('.map__now strong');
-    r.directions = await page.getAttribute('.place.is-active a:has-text("Directions")', 'href');
-    r.route = !!(await page.$('.kroute'));
+    r.directions = await page.getAttribute('.map__now a:has-text("Directions")', 'href');
     r.tiles = await page.$$eval('.leaflet-tile-loaded', (x) => x.length);
     if (name === 'phone') { await go('.map', -10); } else { await go('#campuses', 80); }
     await shot('08-map-saya');

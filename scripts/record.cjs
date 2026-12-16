@@ -23,7 +23,8 @@ const { chromium } = require('playwright');
   await glide(await y('.aliph__head', -60), 1500);
   for (let i = 0; i < 5; i++) { await p.hover(`.letter >> nth=${i}`); await p.waitForTimeout(450); }
   await glide(await y('#campuses', -40), 2000);
-  for (const n of ['Saya Foundation', 'TCF College', 'Taiser Town']) { await p.click(`.place__btn:has-text("${n}")`); await p.waitForTimeout(3200); }
+  for (const n of ['Saya Foundation', 'TCF College', 'Taiser Town']) { await p.fill('.loc-search', n); await p.click(`.place__btn:has-text("${n}")`); await p.waitForTimeout(3200); }
+  await p.fill('.loc-search', '');
   await p.click('.chips .chip:has-text("Campuses")'); await p.waitForTimeout(900);
   await glide(await y('#stories', -40), 2000);
   await glide(await y('#stories', 300), 2500);
